@@ -679,3 +679,18 @@ canvas.cl-chart { flex: none; display: block; width: 100%; height: 190px; cursor
 .cl-apply .b { flex: none; white-space: nowrap; }
 .cl-rx .rx-g .w3 { grid-column: 1 / -1; }
 .cl-rx .rx-g .w3 .v { white-space: normal; font-size: 11px; }
+
+/* DVB-T page */
+.tv-spec { flex: 1 1 0; min-height: 200px; }
+.tv-tw { flex: 0 0 auto; height: 38%; min-height: 120px; border-top: 1px solid var(--line2); }
+.tv-mt td, .tv-st td { padding: 3px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-mt, .tv-st { table-layout: fixed; width: 100%; }
+.tv-det { padding: 6px; }
+.tv-det:empty { display: none; }
+.tv-det .dt-g + .dt-g { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.tv-notes { padding: 5px 6px; border-top: 1px solid var(--line); font-size: 10px; color: var(--fg2); white-space: pre-wrap; line-height: 1.45; }
+.tv-stw { max-height: 300px; }
+.tv-nit { padding: 5px 6px; font-size: 10px; white-space: pre-wrap; border-top: 1px solid var(--line); }
+.tv-nit:empty { display: none; }
+.tv-spec .fm-sc { flex: 6 1 0; }
+.tv-spec .fm-wf { flex: 3 1 0; }

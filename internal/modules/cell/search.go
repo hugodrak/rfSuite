@@ -95,7 +95,7 @@ func fftWindow(f *dsp.CFFT, x []complex64, start int, cfo float64, out *[nFFT]co
 	step := complex(math.Cos(w), math.Sin(w))
 	const inv = 1.0 / nFFT
 	for i := range nFFT {
-		v := c128(x[st+i]) * ph
+		v := dsp.C128(x[st+i]) * ph
 		out[i] = complex64(v * inv)
 		ph *= step
 	}
@@ -173,8 +173,8 @@ func (s *lteSearcher) sssDetect(d *tauData, nid2 int) (sssHit, bool) {
 	for cp := range 2 {
 		for i := range d.yp {
 			for n := range 62 {
-				h := d.yp[i][n] * conj(s.pss[nid2][n])
-				z[i][n] = d.ys[cp][i][n] * conj(h)
+				h := d.yp[i][n] * dsp.Conj(s.pss[nid2][n])
+				z[i][n] = d.ys[cp][i][n] * dsp.Conj(h)
 			}
 		}
 		nid1, par, stat := sssScan(tab, z, d.idx)
@@ -230,7 +230,7 @@ func (s *lteSearcher) estimates(d *tauData, nid2 int, h sssHit) (hp, hs [][]comp
 		p := make([]complex64, 62)
 		q := make([]complex64, 62)
 		for n := range 62 {
-			p[n] = d.yp[i][n] * conj(s.pss[nid2][n])
+			p[n] = d.yp[i][n] * dsp.Conj(s.pss[nid2][n])
 			q[n] = d.ys[cp][i][n] * complex(seq[n], 0)
 		}
 		hp = append(hp, p)
@@ -267,7 +267,7 @@ func (s *lteSearcher) cancel(d *tauData, nid2 int, h sssHit) {
 // subcarrier n.
 var syncRamp = func() (r [62]complex64) {
 	for n := range 62 {
-		r[n] = cis(2 * math.Pi * float64(lteSyncOffset(n)*fftBack) / nFFT)
+		r[n] = dsp.Cis(2 * math.Pi * float64(lteSyncOffset(n)*fftBack) / nFFT)
 	}
 	return
 }()
@@ -286,7 +286,7 @@ func smoothSync(h *[62]complex64) {
 			a += t[j]
 			c++
 		}
-		h[n] = a / complex(float32(c), 0) * conj(syncRamp[n])
+		h[n] = a / complex(float32(c), 0) * dsp.Conj(syncRamp[n])
 	}
 }
 
@@ -311,11 +311,11 @@ func cpCFO(x []complex64, tau int, ext bool) float64 {
 			lo := max(u-cp+2, 0)
 			hi := min(u, len(x)-nFFT)
 			for n := lo; n < hi; n++ {
-				acc += c128(x[n] * conj(x[n+nFFT]))
+				acc += dsp.C128(x[n] * dsp.Conj(x[n+nFFT]))
 			}
 		}
 	}
-	return -phase(acc) / (2 * math.Pi * nFFT / SampleRate)
+	return -dsp.Phase(acc) / (2 * math.Pi * nFFT / SampleRate)
 }
 
 // search runs the full LTE cell search on x (centred on the carrier).
@@ -429,7 +429,7 @@ func (s *lteSearcher) refineCFO(x []complex64, tau int, cfo float64) float64 {
 		if n > 0 {
 			for i := range 62 {
 				k := binOf(lteSyncOffset(i))
-				acc += c128(y[k] * conj(prev[k]))
+				acc += dsp.C128(y[k] * dsp.Conj(prev[k]))
 			}
 		}
 		prev = y
@@ -438,7 +438,7 @@ func (s *lteSearcher) refineCFO(x []complex64, tau int, cfo float64) float64 {
 	if n < 2 {
 		return cfo
 	}
-	return cfo + phase(acc)/(2*math.Pi*halfFrame/SampleRate)
+	return cfo + dsp.Phase(acc)/(2*math.Pi*halfFrame/SampleRate)
 }
 
 // levelFromEstimates: the PSS and SSS LS estimates see the same channel,
@@ -449,7 +449,7 @@ func levelFromEstimates(hp, hs [][]complex64) (float64, float64) {
 	cnt := 0
 	for i := range hp {
 		for n := range hp[i] {
-			cross += c128(hp[i][n] * conj(hs[i][n]))
+			cross += dsp.C128(hp[i][n] * dsp.Conj(hs[i][n]))
 			cnt++
 		}
 	}
@@ -462,7 +462,7 @@ func levelFromEstimates(hp, hs [][]complex64) (float64, float64) {
 	var nse float64
 	for i := range hp {
 		for n := range hp[i] {
-			nse += float64(abs2(hp[i][n] - hs[i][n]*rot))
+			nse += float64(dsp.Abs2(hp[i][n] - hs[i][n]*rot))
 		}
 	}
 	nse /= 2 * float64(cnt)
@@ -497,7 +497,7 @@ func (s *lteSearcher) chanEst(x []complex64, frame int, pci int, cfo float64, cr
 				y := ys[ns][l]
 				for m := range 12 {
 					kk := crsKK(m, v, vshift)
-					sum[kk] += y[binOf(kkOffset(kk))] * conj(crs[ns][l][m])
+					sum[kk] += y[binOf(kkOffset(kk))] * dsp.Conj(crs[ns][l][m])
 					cnt[kk]++
 				}
 			}
@@ -558,7 +558,7 @@ func pbchLLR(y *[4][nFFT]complex64, h *[4][72]complex64, res *[pbchREs][2]uint8,
 	case 1:
 		for i := range pbchREs {
 			v, kk := re(i)
-			xs[i] = v * conj(h[0][kk])
+			xs[i] = v * dsp.Conj(h[0][kk])
 		}
 	default:
 		for i := 0; i < pbchREs; i += 2 {
@@ -574,8 +574,8 @@ func pbchLLR(y *[4][nFFT]complex64, h *[4][72]complex64, res *[pbchREs][2]uint8,
 			}
 			h0 := (h[pa][k0] + h[pa][k1]) / 2
 			h1 := (h[pb][k0] + h[pb][k1]) / 2
-			xs[i] = conj(h0)*r0 + h1*conj(r1)
-			xs[i+1] = conj(h0)*r1 - h1*conj(r0)
+			xs[i] = dsp.Conj(h0)*r0 + h1*dsp.Conj(r1)
+			xs[i+1] = dsp.Conj(h0)*r1 - h1*dsp.Conj(r0)
 		}
 	}
 	for i, v := range xs {

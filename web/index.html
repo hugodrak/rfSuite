@@ -74,6 +74,7 @@
   <section id="fmview" class="fmview" hidden></section>
   <section id="atcview" class="fmview atcview" hidden></section>
   <section id="iotview" class="fmview iotview" hidden></section>
+  <section id="tvview" class="fmview tvview" hidden></section>
 </main>
 
 <dialog id="confirm" class="confirm">
@@ -187,6 +188,23 @@
         <div class="row"><span id="s-ocid">Tower DB: …</span><span class="bdg ct-syn" id="s-ocid-syn" hidden>SYNTHETIC</span><span class="sp"></span><span class="tipwrap" id="s-ocid-w"><button type="button" class="b" id="s-ocid-up"><svg><use href="icons/sprite.svg#i-download"/></svg>DOWNLOAD / UPDATE</button></span></div>
         <p class="hint">Your token and the country code (240, Sweden) are sent to opencellid.org once to download the tower list; tower data is then used offline. A free token is available from opencellid.org. Downloading needs network access to be allowed (and saved) below. Tower data © OpenCelliD, CC BY-SA 4.0.</p>
         <p class="hint">CELL uses the whole dongle: with one dongle, starting CELL stops the module using it (you are asked first).</p>
+      </fieldset>
+
+      <fieldset id="s-tv" hidden>
+        <legend><svg><use href="icons/sprite.svg#i-mobile-video"/></svg>DVB-T / T2 MULTIPLEX ANALYSER</legend>
+        <div class="row"><label class="w">SOURCE<select name="tv_source">
+          <option value="rtltcp">rtltcp: RTL-SDR via rtl_tcp (signal analysis)</option>
+          <option value="sim">sim: synthetic multiplexes (no hardware)</option>
+          <option value="ts">ts: MPEG-TS from a DVB-T2 tuner (services, now/next)</option>
+        </select></label></div>
+        <div class="row tv-net"><label class="w">TS INPUT<input name="tv_ts" placeholder="udp://@239.1.1.1:1234 · http://hdhomerun:5004/auto/v1 · file.ts" spellcheck="false"></label></div>
+        <div class="row tv-sdr"><label class="w">DONGLE<select name="tv_device"></select></label></div>
+        <p class="hint tv-sdr" id="s-devhint-tv"></p>
+        <div class="row tv-sdr"><label>GAIN dB<input name="tv_gain" placeholder="auto"></label><label>PPM<input name="tv_ppm" type="number" step="1"></label></div>
+        <div class="row tv-sdr"><label class="chk warnchk"><input type="checkbox" name="tv_bias_tee"><span></span>BIAS-TEE: POWER ANTENNA/LNA (4.5 V)</label></div>
+        <p class="hint tv-sdr warnhint" id="s-btwarn-tv"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.</span></p>
+        <div class="row"><label class="chk"><input type="checkbox" name="tv_autostart"><span></span>START ON LAUNCH</label></div>
+        <p class="hint">The RTL-SDR (2.4 MS/s) cannot decode an 8 MHz multiplex (9.14 MS/s) and its built-in demodulator has no DVB-T2. rtltcp measures each multiplex from 2.29 MHz slices: mode, guard interval, T2 P1 signalling, DVB-T TPS and cell ID, CFO and SNR. For services and now/next, point TS INPUT at a DVB-T2 tuner (HDHomeRun, tvheadend, UDP multicast) and choose ts.</p>
       </fieldset>
 
       <fieldset id="s-iot" hidden>

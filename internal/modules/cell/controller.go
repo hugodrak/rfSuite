@@ -141,7 +141,7 @@ func (m *Module) runScan(ctx context.Context, gen uint64, ls *lteSearcher, ns *n
 					return err
 				}
 				x := make([]complex64, sweepSamples)
-				clip, pow := iqToComplex(b, x)
+				clip, pow := dsp.IQToComplex(b, x)
 				maxClip, maxPow = math.Max(maxClip, clip), math.Max(maxPow, pow)
 				p.accumulate(grid, c, est.run(x))
 			}
@@ -253,7 +253,7 @@ func (m *Module) searchCarrier(ctx context.Context, gen uint64, ls *lteSearcher,
 	if err != nil {
 		return err
 	}
-	mix(x, lteTuneOffset)
+	dsp.Mix(x, lteTuneOffset, SampleRate)
 	cells := ls.search(x, wantMIB)
 	m.mu.Lock()
 	ppm := m.ppm
@@ -302,7 +302,7 @@ func (m *Module) searchCarrier(ctx context.Context, gen uint64, ls *lteSearcher,
 		}
 		for _, cand := range groups[ctr] {
 			y := append([]complex64(nil), x...)
-			mix(y, -float64(cand.shift))
+			dsp.Mix(y, -float64(cand.shift), SampleRate)
 			for _, c := range ns.search(y) {
 				hits = append(hits, nrHit{cand, c})
 				if best == nil || c.SINR > best.SINR {
@@ -458,7 +458,7 @@ func (m *Module) monitorStep(ctx context.Context, gen uint64, ls *lteSearcher, n
 	if err != nil {
 		return err
 	}
-	mix(x, lteTuneOffset)
+	dsp.Mix(x, lteTuneOffset, SampleRate)
 	now := time.Now().UnixMilli()
 	cells := ls.search(x, mib)
 	for _, cell := range cells {

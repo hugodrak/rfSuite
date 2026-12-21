@@ -19,7 +19,7 @@ const (
 )
 
 type corrTemplate struct {
-	h [2][]complex64 // conj(FFT(zero-padded half)), per half
+	h [2][]complex64 // dsp.Conj(FFT(zero-padded half)), per half
 }
 
 type correlator struct {
@@ -39,7 +39,7 @@ func newCorrelator(replicas [][nFFT]complex64) *correlator {
 		// unit energy per half
 		var e float64
 		for _, v := range r {
-			e += float64(abs2(v))
+			e += float64(dsp.Abs2(v))
 		}
 		sc := float32(1 / math.Sqrt(e/2))
 		for h := range 2 {
@@ -49,7 +49,7 @@ func newCorrelator(replicas [][nFFT]complex64) *correlator {
 			}
 			c.fft.Forward(buf)
 			for i := range buf {
-				buf[i] = conj(buf[i])
+				buf[i] = dsp.Conj(buf[i])
 			}
 			t.h[h] = buf
 		}
@@ -58,8 +58,8 @@ func newCorrelator(replicas [][nFFT]complex64) *correlator {
 	return c
 }
 
-// run correlates x with every template: a[t][τ] = Σ x[τ+n]·conj(h1[n]),
-// b[t][τ] = Σ x[τ+64+n]·conj(h2[n]) for τ in [0, len(x)-128].
+// run correlates x with every template: a[t][τ] = Σ x[τ+n]·dsp.Conj(h1[n]),
+// b[t][τ] = Σ x[τ+64+n]·dsp.Conj(h2[n]) for τ in [0, len(x)-128].
 func (c *correlator) run(x []complex64) int {
 	nOut := len(x) - nFFT + 1
 	if nOut <= 0 {
@@ -122,7 +122,7 @@ func (c *correlator) fold(nOut, period, nPer int) {
 				if j >= nOut {
 					break
 				}
-				acc[i] += abs2(a[j]) + abs2(b[j])
+				acc[i] += dsp.Abs2(a[j]) + dsp.Abs2(b[j])
 			}
 		}
 		c.accum[t] = acc
@@ -138,9 +138,9 @@ func (c *correlator) coarseCFO(t, tau, period, nPer, nOut int) float64 {
 		if j >= nOut {
 			break
 		}
-		s += c128(conj(c.a[t][j]) * c.b[t][j])
+		s += dsp.C128(dsp.Conj(c.a[t][j]) * c.b[t][j])
 	}
-	return phase(s) / (2 * math.Pi * halfLen / SampleRate)
+	return dsp.Phase(s) / (2 * math.Pi * halfLen / SampleRate)
 }
 
 type peak struct {

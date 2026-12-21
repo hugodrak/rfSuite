@@ -14,6 +14,7 @@ import { FM } from './modules/fm.js';
 import { ATC } from './modules/atc.js';
 import { Cell } from './modules/cell.js';
 import { IoT } from './modules/iot.js';
+import { TV } from './modules/tv.js';
 import { chanName } from './modules/airband.js';
 import { esc } from './modules/common.js';
 
@@ -21,7 +22,7 @@ const $ = (id) => document.getElementById(id);
 const state = { config: null, modules: [], system: null, link: {}, snap: {} };
 let devAlias = {}; // "serial:XXX" -> "N" from the last /api/devices
 const MOD_NAME = { adsb: 'ADS-B', ais: 'AIS', fm: 'FM', atc: 'ATC', am: 'ATC', tv: 'DVB-T', cell: 'CELL', iot: 'IoT' };
-const PAGE_IDS = ['fm', 'atc', 'iot']; // full-page modules
+const PAGE_IDS = ['fm', 'atc', 'iot', 'tv']; // full-page modules
 
 // ---------- theme / toggles ----------
 function applyTheme() {
@@ -120,6 +121,16 @@ mods.iot = new IoT({
   confirm: (title, html, ok) => askSwitch(title, html, { ok, icon: 'trash', noAsk: false }),
   onSnapshot: (s) => { state.snap.iot = s; if (state.active === 'iot') renderStatus(); },
   onLink: (ok) => { state.link.iot = ok; if (state.active === 'iot') renderStatus(); },
+});
+mods.tv = new TV({
+  root: $('tvview'),
+  getConfig: () => state.config,
+  saveMerged,
+  startStop: () => runToggle('tv'),
+  takeover: () => takeoverHint('tv'),
+  banner: (m) => banner(m),
+  onSnapshot: (s) => { state.snap.tv = s; if (state.active === 'tv') renderStatus(); },
+  onLink: (ok) => { state.link.tv = ok; if (state.active === 'tv') renderStatus(); },
 });
 const MAP_STREAMED = ['ais', 'cell']; // map modules with a stream gated by backend liveness
 const isPage = (id) => !!mods[id]?.page;
@@ -262,6 +273,17 @@ function renderStatus() {
   $('st-cnt').dataset.tip = id === 'ais' ? 'Vessels tracked / with position' : cell ? 'Cells heard / carriers detected' : id === 'iot' ? 'Devices heard / marked as own' : 'Aircraft tracked / with position';
   const r = s?.receiver || {};
   const c = m.counts();
+  if (id === 'tv') {
+    $('st-rate').parentElement.hidden = true;
+    setTxt($('st-cntk'), 'MUX');
+    $('st-cnt').dataset.tip = 'Occupied channels / analysed multiplexes';
+    $('st-freq').parentElement.dataset.tip = 'Tuner center frequency';
+    setTxt($('st-freq'), r.center_hz ? (r.center_hz / 1e6).toFixed(3) : '--');
+    setTxt($('st-ac'), `${c.n}/${c.pos}`);
+    setTxt($('st-sig'), r.iq_dbfs != null ? r.iq_dbfs.toFixed(1) : '--');
+    $('st-sig').parentElement.dataset.tip = 'IQ level (dBFS)';
+    return;
+  }
   if (fm) {
     $('st-freq').textContent = s?.freq_hz ? (s.freq_hz / 1e6).toFixed(2) : '--';
     $('st-sig').textContent = s?.rssi_dbfs != null ? s.rssi_dbfs.toFixed(1) : '--';
@@ -333,6 +355,13 @@ async function liveInfo(id) {
     if (s.mode === 'scan' || s.scan?.running) return `scanning${s.scan?.band != null ? ' ' + String(s.scan.band).toUpperCase() : ''}`;
     if (s.mode === 'monitor') return `monitoring a carrier, ${(s.cells || []).length} cells heard`;
     return `${(s.cells || []).length} cells heard`;
+  }
+  if (id === 'tv') {
+    let s = state.snap.tv;
+    try { s = await api.get('api/tv/state'); } catch { /* use last (stream paused while hidden) */ }
+    if (!s) return '';
+    if (s.scan?.running) return `${s.scan.mode === 'scan' ? 'scanning' : 'analysing'} UHF${s.scan.channel ? ' ch ' + s.scan.channel : ''}`;
+    return `${(s.muxes || []).length} multiplexes found`;
   }
   if (id === 'iot') {
     let s = state.snap.iot;
@@ -549,6 +578,7 @@ document.addEventListener('keydown', (e) => {
     case '4': if (isLive('atc')) setActive('atc'); break;
     case '7': if (isLive('cell')) setActive('cell'); break;
     case '6': if (isLive('iot')) setActive('iot'); break;
+    case '5': if (isLive('tv')) setActive('tv'); break;
     default: return;
   }
 });

@@ -449,7 +449,7 @@ func (m *Module) captureAuto(ctx context.Context, gen uint64, center int64, n in
 		if err != nil {
 			return nil, 0, 0, err
 		}
-		clip, pow = iqToComplex(b, x)
+		clip, pow = dsp.IQToComplex(b, x)
 		if try == 3 || !m.autoStep(clip, dsp.DB10(pow)) {
 			break
 		}

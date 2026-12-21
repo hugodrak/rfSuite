@@ -67,7 +67,8 @@ export class Spectrum {
   // opts: { spec: canvas, wf: canvas, onTune(hz), onWheel?(e), tuned() -> hz|null,
   //   markers() -> [{hz, label, hot?, open?, dim?}], window?() -> {lo_hz, hi_hz}|null,
   //   snap?(hz) -> hz (default 100 kHz grid), bw?: tuned half-width Hz (default 100 kHz),
-  //   digits?: MHz decimals of the cursor label (default 1) }
+  //   digits?: MHz decimals of the cursor label (default 1), label?(hz) -> cursor text,
+  //   fstep?/fbase?: frequency grid step and origin (Hz) }
   constructor(opts) {
     this.o = opts;
     this.snap = opts.snap || ((hz) => Math.round(hz / 1e5) * 1e5);
@@ -228,8 +229,10 @@ export class Spectrum {
       x.moveTo(0, y); x.lineTo(W, y);
     }
     // frequency grid: 0.5 MHz (or 0.2/1 MHz by span)
-    const fstep = span > 4e6 ? 1e6 : span > 1.5e6 ? 5e5 : 2e5;
-    for (let hz = Math.ceil(lo / fstep) * fstep; hz <= lo + span; hz += fstep) {
+    const fstep = this.o.fstep || (span > 4e6 ? 1e6 : span > 1.5e6 ? 5e5 : 2e5);
+    const fbase = this.o.fbase || 0; // grid origin (e.g. a channel edge)
+    const g0 = fbase + Math.ceil((lo - fbase) / fstep) * fstep;
+    for (let hz = g0; hz <= lo + span; hz += fstep) {
       const xx = Math.round(X(hz)) + 0.5;
       x.moveTo(xx, top); x.lineTo(xx, bot);
     }
@@ -239,7 +242,7 @@ export class Spectrum {
       x.fillText(String(d), 3 * dpr, y + 2 * dpr);
     }
     x.textAlign = 'center';
-    for (let hz = Math.ceil(lo / fstep) * fstep; hz <= lo + span; hz += fstep) {
+    for (let hz = g0; hz <= lo + span; hz += fstep) {
       x.fillText((hz / 1e6).toFixed(fstep < 1e6 ? 1 : 0), X(hz), bot + 2 * dpr);
     }
     // usable window (outside darkened: filter roll-off, DC area of the edges)

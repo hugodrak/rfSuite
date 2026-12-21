@@ -123,7 +123,7 @@ func (s *nrSearcher) search(x []complex64) []NRCell {
 			var zi [127]complex64
 			for n := range nrSeqLen {
 				b := binOf(nrOffset(n))
-				zi[n] = ys[b] * conj(yp[b]*complex(s.pss[p.tpl][n], 0))
+				zi[n] = ys[b] * dsp.Conj(yp[b]*complex(s.pss[p.tpl][n], 0))
 			}
 			z = append(z, zi)
 		}
@@ -164,10 +164,10 @@ func (s *nrSearcher) search(x []complex64) []NRCell {
 		var cross complex128
 		for i := range hp {
 			for n := range hp[i] {
-				cross += c128(hs[i][n] * conj(hp[i][n]))
+				cross += dsp.C128(hs[i][n] * dsp.Conj(hp[i][n]))
 			}
 		}
-		cfo := coarse + phase(cross)/(2*math.Pi*nrSSSDelay/SampleRate)
+		cfo := coarse + dsp.Phase(cross)/(2*math.Pi*nrSSSDelay/SampleRate)
 		hp, hs = s.estimates(x, p.tau, bestN, p.tpl, cfo)
 		rsrp, sinr := levelFromEstimates(hp, hs)
 		if sinr < math.Pow(10, nrMinSINRdB/10) {

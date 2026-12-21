@@ -65,10 +65,38 @@
 - [x] Full-page ATC UI: channel grid with activity lights, scanner controls, log, spectrum, audio
 - [ ] Live validation: tune auto-gain ceiling and squelch offsets against FM intermod on real hardware
 
-## Phase 5 – Swedish DVB-T/T2 _(UPCOMING)_
-- The RTL2832U can't decode DVB-T2. Plan: a spectrum/multiplex scanner
-  showing Teracom muxes per transmitter. Full DVB-T reception would need
-  an external decoder.
+## Phase 5 – Swedish DVB-T/T2 _(signal analyser built; live validation pending)_
+- Hardware limit: an 8 MHz multiplex needs 9.14 MS/s, the RTL-SDR v3 gives
+  2.4 MS/s, and the RTL2832U's own demodulator is DVB-T only (no T2) and
+  needs a kernel driver macOS lacks. Video/SI decoding from this dongle is
+  impossible; working DVB-T2 setups use a T2 tuner (HDHomeRun, USB stick
+  + tvheadend) or a wideband SDR (HackRF, USRP).
+- [x] Band sweep UHF 21–48 (470–694 MHz; 700 MHz band went to mobile in
+      2017): 50 kHz PSD, per-channel power, C/N, flatness, width, occupancy
+- [x] Slices at -2.86/0/+2.86 MHz per channel at 16/7 MS/s (= 4T, so every
+      FFT size maps onto exact subcarrier bins, no resampling)
+- [x] FFT size + guard interval by cyclic-prefix correlation (all T and T2
+      modes incl. 1/128, 19/256, 19/128), timing, fractional CFO, SNR (ρ)
+- [x] DVB-T2 P1 detection (C-A-B correlation), CFO mod fSH, integer offset
+      from the carrier distribution, S1/S2 decoded from soft MSS bits
+      combined over slices and P1s (T2/T2-Lite, SISO/MISO, FFT, mixed),
+      T2 frame period
+- [x] DVB-T TPS: integer CFO via continual pilots, CPE, DBPSK bits, sync
+      word, BCH(67,53) check: constellation, hierarchy, code rates, GI,
+      mode, cell ID; MER from the pilots
+- [x] Per-mux report with confidence and measured vs inferred lists
+- [x] Synthetic multiplexes (sim) for development and the core tests
+- [x] MPEG-TS input (source ts: UDP/RTP multicast, HTTP e.g. HDHomeRun
+      /auto/v<ch> or tvheadend, file): PAT, PMT, SDT, NIT (T/T2 delivery
+      descriptors), EIT present/following, TDT; pure Go (internal/mpegts)
+- [x] Full-page UI: band spectrum with mux blocks, mux table, detail card,
+      services with now/next, receiver, settings
+- [ ] Live validation on the RTL-SDR (dongle was not attached during
+      development): check auto-gain with strong Nacka/Kaknäs signals,
+      adjacent-channel aliasing in the outer slices, real T2 S1/S2 margins
+- [ ] Transmitter table (Teracom sites/channels): skipped, no verifiable
+      open source found offline; add only from an authoritative list
+- [ ] Video playback / EPG beyond now/next from the TS input (future)
 
 ## Phase 6 – ISM / IoT sensors _(groundwork done; better antennas, mode 7/ELL decryption, LoRa next)_
 - 433.92 MHz and 868 MHz: integrate `rtl_433` JSON output first (weather

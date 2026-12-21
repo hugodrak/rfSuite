@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"testing"
+
+	"github.com/hugodrak/rfSuite/internal/dsp"
 )
 
 // synth renders n samples of the given LTE cells (power per RE in dB,
@@ -35,7 +37,7 @@ func synthLTE(cells []synthCell, n int, cfo, noiseDB float64, seed uint64) []com
 	sd := math.Sqrt(math.Pow(10, noiseDB/10) * nFFT / 2)
 	w := 2 * math.Pi * cfo / SampleRate
 	for i := range x {
-		x[i] = x[i]*cis(w*float64(i)) + complex(float32(rng.NormFloat64()*sd), float32(rng.NormFloat64()*sd))
+		x[i] = x[i]*dsp.Cis(w*float64(i)) + complex(float32(rng.NormFloat64()*sd), float32(rng.NormFloat64()*sd))
 	}
 	return x
 }
@@ -97,7 +99,7 @@ func synthNR(pci int, db float64, offset, n int, cfo, noiseDB float64, seed uint
 	sd := math.Sqrt(math.Pow(10, noiseDB/10) * nFFT / 2)
 	w := 2 * math.Pi * cfo / SampleRate
 	for i := range x {
-		x[i] = x[i]*cis(w*float64(i)) + complex(float32(rng.NormFloat64()*sd), float32(rng.NormFloat64()*sd))
+		x[i] = x[i]*dsp.Cis(w*float64(i)) + complex(float32(rng.NormFloat64()*sd), float32(rng.NormFloat64()*sd))
 	}
 	return x
 }

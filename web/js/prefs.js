@@ -7,6 +7,7 @@ const DEFAULTS = {
   confirmSwitch: true, fmVol: 0.8,
   cellView: 'cells', cellSort: { key: 'rsrp', dir: -1 }, cellCarSort: { key: 'mhz', dir: 1 },
   cellRadio: { LTE: true, NR: true, UMTS: true, GSM: true }, cellOpsOff: [],
+  tvSort: { key: 'ch', dir: 1 }, tvSvcSort: { key: 'sid', dir: 1 },
 };
 const subs = new Map();
 

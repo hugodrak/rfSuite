@@ -130,6 +130,23 @@ type Cell struct {
 	RateMS          int    `json:"rate_ms"` // UI stream interval
 }
 
+// TV is the DVB-T/T2 multiplex analyser.
+type TV struct {
+	// rtltcp (RTL-SDR via rtl_tcp, default) | sim (synthetic multiplexes) |
+	// ts (MPEG-TS from a DVB-T2 tuner: UDP, HTTP or a file; see TSURL)
+	Source  string   `json:"source"`
+	Device  sdr.Spec `json:"device"`
+	BiasTee bool     `json:"bias_tee"`
+	// "auto" = rfSuite auto-range (lowers gain while clipping), "max", or dB
+	Gain string `json:"gain"`
+	PPM  int    `json:"ppm"`
+	// TSURL: udp://@239.1.1.1:1234, udp://:1234, http://<hdhomerun>:5004/auto/v<ch>,
+	// a tvheadend stream URL, or a file path (.ts)
+	TSURL     string `json:"ts_url"`
+	Autostart bool   `json:"autostart"`
+	RateMS    int    `json:"rate_ms"` // UI stream interval
+}
+
 type Config struct {
 	Listen   string   `json:"listen"`
 	DataDir  string   `json:"data_dir"`
@@ -140,6 +157,7 @@ type Config struct {
 	FM       FM       `json:"fm"`
 	ATC      ATC      `json:"atc"`
 	Cell     Cell     `json:"cell"`
+	TV       TV       `json:"tv"`
 	IoT      IoT      `json:"iot"` // see iot.go
 }
 
@@ -187,6 +205,12 @@ func Default() Config {
 			Device: "0",
 			Gain:   "auto",
 			Bands:  []string{"B28", "B20", "B8"},
+			RateMS: 500,
+		},
+		TV: TV{
+			Source: "rtltcp",
+			Device: "0",
+			Gain:   "auto",
 			RateMS: 500,
 		},
 		IoT: DefaultIoT(),

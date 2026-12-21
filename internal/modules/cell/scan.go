@@ -23,53 +23,6 @@ const (
 	detectDB     = 8.0 // carrier threshold above the floor
 )
 
-// iqToComplex converts u8 IQ to complex64 with the mean (DC) removed and
-// returns the clipped fraction and the mean power (linear, full scale 1).
-func iqToComplex(b []byte, out []complex64) (clip, pow float64) {
-	n := len(b) / 2
-	out = out[:n]
-	var sr, si float64
-	nclip := 0
-	for i := range n {
-		bi, bq := b[2*i], b[2*i+1]
-		if bi == 0 || bi == 255 || bq == 0 || bq == 255 {
-			nclip++
-		}
-		v := complex(dsp.U8LUT[bi], dsp.U8LUT[bq])
-		out[i] = v
-		sr += float64(real(v))
-		si += float64(imag(v))
-	}
-	if n == 0 {
-		return 0, 0
-	}
-	dc := complex(float32(sr/float64(n)), float32(si/float64(n)))
-	var p float64
-	for i := range out {
-		out[i] -= dc
-		p += float64(abs2(out[i]))
-	}
-	return float64(nclip) / float64(n), p / float64(n)
-}
-
-// mix multiplies x by e^{j2π·hz·n/fs} in place.
-func mix(x []complex64, hz float64) {
-	if hz == 0 {
-		return
-	}
-	w := 2 * math.Pi * hz / SampleRate
-	var rot complex128
-	step := complex(math.Cos(w), math.Sin(w))
-	for i := range x {
-		if i&1023 == 0 {
-			ph := w * float64(i)
-			rot = complex(math.Cos(ph), math.Sin(ph))
-		}
-		x[i] = complex64(c128(x[i]) * rot)
-		rot *= step
-	}
-}
-
 // psdEstimator computes averaged power spectra.
 type psdEstimator struct {
 	fft   *dsp.CFFT
@@ -98,7 +51,7 @@ func (p *psdEstimator) run(x []complex64) []float64 {
 		}
 		p.fft.Forward(p.buf)
 		for i, v := range p.buf {
-			p.acc[i] += float64(abs2(v))
+			p.acc[i] += float64(dsp.Abs2(v))
 		}
 		frames++
 	}

@@ -13,7 +13,7 @@ on the online features yourself.
 | 2 | **AIS** – vessels | 161.975 / 162.025 MHz | working (native decoder; live validation pending) |
 | 3 | **FM** broadcast – stereo, RDS, band scan | 88–108 MHz | working |
 | 4 | **ATC** AM airband – 8.33 kHz channels, squelch, scan | 118–137 MHz | working |
-| 5 | **DVB-T/T2** Swedish TV | UHF | planned |
+| 5 | **DVB-T/T2** – multiplex analyser (mode, GI, P1/TPS) + TS input | UHF 21–48 | working (sim; live validation pending) |
 | 6 | **IoT** – ISM sensors via rtl_433, wM-Bus meters | 433 / 868 MHz | groundwork |
 | 7 | **CELL** – LTE/5G cell scanner + tower map | 700 / 800 / 900 MHz | working |
 
@@ -46,6 +46,7 @@ Useful flags:
 -adsb-record file.avr       append raw frames to a replayable file (also -ais-record)
 -ais-source rtlsdr|nmea-udp|nmea-tcp|replay
 -fm-source rtltcp|sim       sim = synthetic band, no hardware (same for -atc/-cell-source)
+-tv-source rtltcp|sim|ts    DVB-T analyser; ts = MPEG-TS from a DVB-T2 tuner (-tv-ts URL/file)
 -fm-freq 99.3               start FM on a station (also -atc-freq 118.505)
 -iot-source rtl433|replay|net
 -iot-file testdata/iot-sample.jsonl   replay simulated sensors
@@ -107,6 +108,20 @@ Both use `rtl_tcp` plus native Go DSP (`internal/dsp`). Audio plays in the
 browser through an AudioWorklet. FM has stereo, RDS (station name, radio text)
 and a band scan. ATC uses the 8.33 kHz channel names, has squelch, and can
 monitor one channel or scan a list.
+
+## DVB-T / T2
+
+An RTL-SDR cannot decode a DVB-T2 multiplex: 8 MHz needs 9.14 MS/s (the
+dongle gives 2.4), and the RTL2832U's demodulator is DVB-T only and needs a
+kernel driver. rfSuite instead *measures* every multiplex: a sweep over UHF
+21–48 finds the occupied channels, and three 2.29 MHz slices per channel
+give the FFT size and guard interval (cyclic prefix), DVB-T2 detection with
+its P1 signalling (T2/T2-Lite, SISO/MISO, FFT, mixed frames), DVB-T TPS
+(constellation, code rates, hierarchy, cell ID), frequency offset, implied
+dongle ppm and SNR/MER. Reference sequences come from ETSI EN 302 755 /
+EN 300 744 via GNU Radio's gr-dtv tables. For services and now/next, use a
+real DVB-T2 tuner and `-tv-source ts -tv-ts udp://@239.1.1.1:1234` (or an
+HDHomeRun `http://<ip>:5004/auto/v<ch>`, tvheadend, or a `.ts` file).
 
 ## IoT / ISM sensors (groundwork)
 
@@ -183,16 +198,18 @@ internal/sdr/           dongle enumeration, device specs, bias-tee
 internal/config/        persistent settings
 internal/server/        HTTP API + static assets
 internal/enrich/        optional online lookups + disk cache
-internal/dsp/           shared DSP (filters, resampling, FFT helpers)
+internal/dsp/           shared DSP (filters, resampling, FFT, IQ/complex helpers)
 internal/acdb/          offline aircraft DB + airline table
 internal/ocid/          OpenCelliD tower DB
 internal/wmbus/         Wireless M-Bus parser and decryption
+internal/mpegts/        MPEG-TS PSI/SI demux (PAT, PMT, SDT, NIT, EIT p/f)
 internal/modules/adsb/  decoder, CPR, tracker, sources
 internal/modules/ais/   GMSK/HDLC AIS decoder
 internal/modules/fm/    WBFM, stereo, RDS
 internal/modules/atc/   AM airband
 internal/modules/iot/   rtl_433 source, device tracker
 internal/modules/cell/  LTE/NR cell search, band scan
+internal/modules/tv/    DVB-T/T2 band sweep, CP/P1/TPS analysis, TS input
 internal/modules/planned/ roadmap placeholders
 web/                    embedded frontend (vanilla ES modules, Leaflet, Blueprint icons)
 tools/                  asset/dev helpers
@@ -210,6 +227,7 @@ tools/                  asset/dev helpers
 - Tower data from OpenCelliD (CC BY-SA 4.0), downloaded on demand (not bundled)
 - rtl_433 (GPL-2.0) is run as an external program, not bundled
 - wM-Bus test vectors in `internal/wmbus/wmbus_test.go` come from wmbusmeters (GPL-3.0)
+- DVB P1/S1/S2, continual-pilot and TPS carrier tables in `internal/modules/tv/tables.go` are spec constants (ETSI EN 302 755 / EN 300 744) taken from GNU Radio gr-dtv (GPL-3.0)
 
 ## License
 

@@ -3,6 +3,7 @@
 import { prefs } from './prefs.js';
 import { api } from './api.js';
 import { iotSettingsOpen, iotSettingsSave, iotAddKeyRow } from './modules/iot.js';
+import { tvSettingsOpen, tvSettingsSave } from './modules/tv.js';
 
 const GEO_OFF_TIP = 'Disabled while online features are off: the browser location API may ask an online location service. Turn on ALLOW NETWORK ACCESS below to use it, or type the position / use the map center.';
 const GEO_ON_TIP = "Uses the browser's location API. Depending on the browser this may query an online location service.";
@@ -20,9 +21,10 @@ const HW = {
   atc: { p: 'atc_', net: [], sdr: ['rtltcp', 'rtlsdr'], defGain: 'auto' },
   cell: { p: 'cell_', net: [], sdr: ['rtltcp', 'rtlsdr'], defGain: 'auto' },
   iot: { p: 'iot_', net: ['net'], sdr: ['rtl433'], defGain: 'auto' },
+  tv: { p: 'tv_', net: ['ts'], sdr: ['rtltcp'], defGain: 'auto' },
 };
 const sfx = (mod) => (mod === 'adsb' ? '' : '-' + mod); // element id suffix
-const CLS = { adsb: 'src', ais: 'ais', fm: 'fm', atc: 'atc', cell: 'cell', iot: 'iot' }; // row class prefix
+const CLS = { adsb: 'src', ais: 'ais', fm: 'fm', atc: 'atc', cell: 'cell', iot: 'iot', tv: 'tv' }; // row class prefix
 
 const MOD_NAMES = { adsb: 'ADS-B', ais: 'AIS', fm: 'FM', atc: 'ATC', am: 'ATC', tv: 'DVB-T', cell: 'CELL', iot: 'IoT' };
 
@@ -168,6 +170,7 @@ export class Settings {
     document.getElementById('s-atc').hidden = !c.atc;
     document.getElementById('s-cell').hidden = !c.cell;
     document.getElementById('s-iot').hidden = !c.iot;
+    document.getElementById('s-tv').hidden = !c.tv;
     const devs = this.loadDevices();
     for (const [mod, h] of Object.entries(HW)) {
       const a = c[mod];
@@ -193,6 +196,7 @@ export class Settings {
     }
     if (c.atc) F.atc_record.checked = !!c.atc.record;
     iotSettingsOpen(F, c);
+    tvSettingsOpen(F, c);
     if (c.cell) {
       const bl = Array.isArray(c.cell.bands) ? c.cell.bands.map((b) => parseInt(String(b).replace(/\D/g, ''), 10)) : [];
       for (const [n] of CELL_BANDS) F['cell_b' + n].checked = !bl.length || bl.includes(n);
@@ -364,6 +368,8 @@ export class Settings {
     }
     const iotErr = iotSettingsSave(F, c);
     if (iotErr) { this.err.textContent = iotErr; return; }
+    const tvErr = tvSettingsSave(F, c);
+    if (tvErr) { this.err.textContent = tvErr; return; }
     c.adsb.rate_ms = Math.max(200, Math.min(10000, intOr(F.rate.value, 1000)));
     if (c.ais) c.ais.rate_ms = c.adsb.rate_ms;
     c.online = { enabled: F.online.checked, tiles: F.tiles.checked, enrich: F.enrich.checked };

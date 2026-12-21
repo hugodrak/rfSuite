@@ -24,7 +24,5 @@ func (m Module) Stop() error                  { return nil }
 func (m Module) Mount(*http.ServeMux, string) {}
 
 func Roadmap() []core.Module {
-	return []core.Module{
-		Module{"tv", "DVB-T", 5, "Swedish DVB-T/T2 multiplex scan"},
-	}
+	return []core.Module{}
 }

@@ -3,6 +3,8 @@ package cell
 import (
 	"math"
 	"testing"
+
+	"github.com/hugodrak/rfSuite/internal/dsp"
 )
 
 func simCapture(s *Sim, center int64, n int) []complex64 {
@@ -11,7 +13,7 @@ func simCapture(s *Sim, center int64, n int) []complex64 {
 	s.Generate(b[:2*4096]) // flush the window change
 	s.Generate(b)
 	x := make([]complex64, n)
-	iqToComplex(b, x)
+	dsp.IQToComplex(b, x)
 	return x
 }
 
@@ -64,7 +66,7 @@ func TestSimLTEPipeline(t *testing.T) {
 	}
 	for fc, ws := range cases {
 		x := simCapture(s, fc+lteTuneOffset, lteCaptureLen)
-		mix(x, lteTuneOffset)
+		dsp.Mix(x, lteTuneOffset, SampleRate)
 		cells := ls.search(x, true)
 		for _, w := range ws {
 			found := false

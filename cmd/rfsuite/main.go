@@ -22,6 +22,7 @@ import (
 	"github.com/hugodrak/rfSuite/internal/modules/fm"
 	"github.com/hugodrak/rfSuite/internal/modules/iot"
 	"github.com/hugodrak/rfSuite/internal/modules/planned"
+	"github.com/hugodrak/rfSuite/internal/modules/tv"
 	"github.com/hugodrak/rfSuite/internal/sdr"
 	"github.com/hugodrak/rfSuite/internal/server"
 	"github.com/hugodrak/rfSuite/web"
@@ -50,6 +51,9 @@ func main() {
 	iotDevice := flag.String("iot-device", "", "override IoT dongle: index (0, 1, ...) or serial:XXXX")
 	cellSource := flag.String("cell-source", "", "override cellular source: rtltcp|sim (sim = synthetic LTE/NR carriers, no hardware)")
 	cellDevice := flag.String("cell-device", "", "override cellular dongle: index (0, 1, ...) or serial:XXXX")
+	tvSource := flag.String("tv-source", "", "override DVB-T source: rtltcp|sim|ts (sim = synthetic multiplexes, ts = MPEG-TS from a DVB-T2 tuner)")
+	tvDevice := flag.String("tv-device", "", "override DVB-T dongle: index (0, 1, ...) or serial:XXXX")
+	tvTS := flag.String("tv-ts", "", "MPEG-TS input for -tv-source ts: udp://@239.1.1.1:1234, http://<hdhomerun>:5004/auto/v<ch> or a file")
 	atcFreq := flag.String("atc-freq", "", "ATC single-mode channel to start on (MHz, e.g. 118.505 (8.33 name) or 121.5, or Hz)")
 	dev := flag.String("dev", "", "serve web assets from this directory (live editing)")
 	updateDB := flag.Bool("update-db", false, "download the offline aircraft database (needs internet) and exit")
@@ -88,6 +92,9 @@ func main() {
 		{"atc.freq", *atcFreq, func(c *config.Config) *string { return &c.ATC.FreqOverride }},
 		{"cell.source", *cellSource, func(c *config.Config) *string { return &c.Cell.Source }},
 		{"cell.device", *cellDevice, func(c *config.Config) *string { return (*string)(&c.Cell.Device) }},
+		{"tv.source", *tvSource, func(c *config.Config) *string { return &c.TV.Source }},
+		{"tv.device", *tvDevice, func(c *config.Config) *string { return (*string)(&c.TV.Device) }},
+		{"tv.ts_url", *tvTS, func(c *config.Config) *string { return &c.TV.TSURL }},
 		{"iot.source", *iotSource, func(c *config.Config) *string { return &c.IoT.Source }},
 		{"iot.file", *iotFile, func(c *config.Config) *string { return &c.IoT.File }},
 		{"iot.device", *iotDevice, func(c *config.Config) *string { return (*string)(&c.IoT.Device) }},
@@ -135,6 +142,7 @@ func main() {
 	reg.Add(atc.New(store))
 	reg.Add(cell.New(store))
 	reg.Add(iot.New(store))
+	reg.Add(tv.New(store))
 	for _, m := range planned.Roadmap() {
 		reg.Add(m)
 	}
@@ -161,6 +169,11 @@ func main() {
 	if cfg.Cell.Autostart {
 		if err := reg.Start("cell"); err != nil {
 			log.Printf("cell autostart: %v", err)
+		}
+	}
+	if cfg.TV.Autostart {
+		if err := reg.Start("tv"); err != nil {
+			log.Printf("tv autostart: %v", err)
 		}
 	}
 	if cfg.IoT.Autostart {

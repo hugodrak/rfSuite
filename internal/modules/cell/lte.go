@@ -1,6 +1,10 @@
 package cell
 
-import "math"
+import (
+	"math"
+
+	"github.com/hugodrak/rfSuite/internal/dsp"
+)
 
 // LTE / NR physical-layer constants at the 1.92 MS/s capture rate: a
 // 128-point FFT spans 128 subcarriers of 15 kHz, which covers the central
@@ -56,7 +60,7 @@ func ltePSS(nid2 int) [62]complex64 {
 		} else {
 			ph = -math.Pi * u * (fn + 1) * (fn + 2) / 63
 		}
-		d[n] = cis(ph)
+		d[n] = dsp.Cis(ph)
 	}
 	return d
 }

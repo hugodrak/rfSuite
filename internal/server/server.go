@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 			listen, dataDir := c.Listen, c.DataDir // not editable from UI
 			keepFM, keepATC, keepCell := c.FM, c.ATC, c.Cell
 			keepIoT := c.IoT
+			keepTV := c.TV
 			*c = next
 			c.Listen, c.DataDir = listen, dataDir
 			if next.FM.Source == "" { // body without an fm section: keep it
@@ -79,6 +80,9 @@ func (s *Server) Handler() http.Handler {
 			}
 			if next.IoT.Source == "" { // body without an iot section: keep it
 				c.IoT = keepIoT
+			}
+			if next.TV.Source == "" { // body without a tv section: keep it
+				c.TV = keepTV
 			}
 			if next.Cell.Source == "" { // body without a cell section: keep it
 				c.Cell = keepCell
@@ -149,6 +153,17 @@ func (s *Server) Handler() http.Handler {
 				if m.ID == "cell" && m.State == core.StateRunning {
 					_ = s.Reg.Stop("cell")
 					_ = s.Reg.Start("cell")
+				}
+			}
+		}
+		// restart DVB-T if its source changed (gain and ppm apply live)
+		if nt := s.Config.Get().TV; prev.TV.Source != nt.Source || prev.TV.TSURL != nt.TSURL ||
+			sdr.Normalize(string(prev.TV.Device)) != sdr.Normalize(string(nt.Device)) ||
+			prev.TV.BiasTee != nt.BiasTee {
+			for _, m := range s.Reg.List() {
+				if m.ID == "tv" && m.State == core.StateRunning {
+					_ = s.Reg.Stop("tv")
+					_ = s.Reg.Start("tv")
 				}
 			}
 		}

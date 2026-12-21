@@ -44,7 +44,7 @@ func newLTEGen(p LTECellParams, seed uint64) *lteGen {
 		p.BWRB = 50
 	}
 	g := &lteGen{p: p, rng: rand.New(rand.NewPCG(seed, uint64(p.PCI))), fft: dsp.NewCFFT(nFFT)}
-	g.h = [4]complex64{1, cis(1.1) * 0.8, cis(-2.0) * 0.6, cis(2.6) * 0.5}
+	g.h = [4]complex64{1, dsp.Cis(1.1) * 0.8, dsp.Cis(-2.0) * 0.6, dsp.Cis(2.6) * 0.5}
 	nid1, nid2 := p.PCI/3, p.PCI%3
 	g.pss = ltePSS(nid2)
 	g.sss[0] = lteSSS(nid1, nid2, false)
@@ -92,16 +92,16 @@ func (g *lteGen) frame(sfn int, out []complex64) {
 		case 2:
 			for i := 0; i < pbchREs; i += 2 {
 				x0, x1 := x[i], x[i+1]
-				pb[0][i], pb[1][i] = x0*s, -conj(x1)*s
-				pb[0][i+1], pb[1][i+1] = x1*s, conj(x0)*s
+				pb[0][i], pb[1][i] = x0*s, -dsp.Conj(x1)*s
+				pb[0][i+1], pb[1][i+1] = x1*s, dsp.Conj(x0)*s
 			}
 		default:
 			for i := 0; i < pbchREs; i += 4 {
 				x0, x1, x2, x3 := x[i], x[i+1], x[i+2], x[i+3]
-				pb[0][i], pb[2][i] = x0*s, -conj(x1)*s
-				pb[0][i+1], pb[2][i+1] = x1*s, conj(x0)*s
-				pb[1][i+2], pb[3][i+2] = x2*s, -conj(x3)*s
-				pb[1][i+3], pb[3][i+3] = x3*s, conj(x2)*s
+				pb[0][i], pb[2][i] = x0*s, -dsp.Conj(x1)*s
+				pb[0][i+1], pb[2][i+1] = x1*s, dsp.Conj(x0)*s
+				pb[1][i+2], pb[3][i+2] = x2*s, -dsp.Conj(x3)*s
+				pb[1][i+3], pb[3][i+3] = x3*s, dsp.Conj(x2)*s
 			}
 		}
 	}
