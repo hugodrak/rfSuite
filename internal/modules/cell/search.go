@@ -1,6 +1,7 @@
 package cell
 
 import (
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"sort"
 	"sync"
@@ -53,21 +54,21 @@ func ltePSSReplica(nid2 int) [nFFT]complex64 {
 	for n, v := range d {
 		buf[binOf(lteSyncOffset(n))] = v
 	}
-	newCFFT(nFFT).inverse(buf[:])
+	dsp.NewCFFT(nFFT).Inverse(buf[:])
 	return buf
 }
 
 // lteSearcher holds reusable state; not safe for concurrent use.
 type lteSearcher struct {
 	corr *correlator
-	fft  *cfft
+	fft  *dsp.CFFT
 	pss  [3][62]complex64
 	dec  pbchDecoder
 	pfa  float64 // false-alarm probability per detector stage
 }
 
 func newLTESearcher() *lteSearcher {
-	s := &lteSearcher{fft: newCFFT(nFFT), pfa: 1e-3}
+	s := &lteSearcher{fft: dsp.NewCFFT(nFFT), pfa: 1e-3}
 	var reps [][nFFT]complex64
 	for i := range 3 {
 		reps = append(reps, ltePSSReplica(i))
@@ -84,7 +85,7 @@ func (s *lteSearcher) fftAt(x []complex64, start int, cfo float64, out *[nFFT]co
 // fftWindow returns the 1/N-scaled FFT of the 128-sample window whose
 // useful part starts at start, derotated by cfo (phase referenced to
 // sample 0 of x).
-func fftWindow(f *cfft, x []complex64, start int, cfo float64, out *[nFFT]complex64) bool {
+func fftWindow(f *dsp.CFFT, x []complex64, start int, cfo float64, out *[nFFT]complex64) bool {
 	st := start - fftBack
 	if st < 0 || st+nFFT > len(x) {
 		return false
@@ -98,7 +99,7 @@ func fftWindow(f *cfft, x []complex64, start int, cfo float64, out *[nFFT]comple
 		out[i] = complex64(v * inv)
 		ph *= step
 	}
-	f.forward(out[:])
+	f.Forward(out[:])
 	return true
 }
 

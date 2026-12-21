@@ -2,6 +2,7 @@ package fm
 
 import (
 	"fmt"
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"slices"
 	"strings"
@@ -75,7 +76,7 @@ var rdsCorr = func() map[uint16]uint32 {
 type rdsDemod struct {
 	ncoIdx     int
 	cosT, sinT [80]float32 // 57 kHz at 240 kS/s repeats every 80 samples
-	fi, fq     *firDecim
+	fi, fq     *dsp.FIRDecim
 	mi, mq     []float32
 	oi, oq     []float32
 
@@ -101,8 +102,8 @@ func newRDSDemod() *rdsDemod {
 		d.cosT[i], d.sinT[i] = float32(math.Cos(a)), float32(math.Sin(a))
 	}
 	fs := float64(MPXRate)
-	taps := kaiserLowpass(kaiserTaps(60, 3000, fs), 3000, fs, 60)
-	d.fi, d.fq = newFIRDecim(taps, rdsDecim), newFIRDecim(taps, rdsDecim)
+	taps := dsp.KaiserLowpass(dsp.KaiserTaps(60, 3000, fs), 3000, fs, 60)
+	d.fi, d.fq = dsp.NewFIRDecim(taps, rdsDecim), dsp.NewFIRDecim(taps, rdsDecim)
 	L := int(math.Round(d.sps))
 	d.tmpl = make([]float32, L)
 	for k := range d.tmpl {
@@ -113,8 +114,8 @@ func newRDSDemod() *rdsDemod {
 }
 
 func (d *rdsDemod) reset() {
-	d.fi.reset()
-	d.fq.reset()
+	d.fi.Reset()
+	d.fq.Reset()
 	d.phi, d.integ, d.amp = 0, 0, 0
 	d.rring, d.mring = [32]float32{}, [64]float32{}
 	d.n = 0
@@ -138,8 +139,8 @@ func (d *rdsDemod) process(mpx []float32, bit func(uint8)) {
 		}
 	}
 	d.ncoIdx = k
-	d.oi = d.fi.process(mi, d.oi[:0])
-	d.oq = d.fq.process(mq, d.oq[:0])
+	d.oi = d.fi.Process(mi, d.oi[:0])
+	d.oq = d.fq.Process(mq, d.oq[:0])
 
 	const (
 		kp = 0.015

@@ -70,3 +70,27 @@ func TestBiquadBandpass(t *testing.T) {
 		t.Fatalf("6 kHz gain %.3f", a)
 	}
 }
+
+func TestFIRDecimMatchesDirect(t *testing.T) {
+	taps := KaiserLowpass(31, 10_000, 100_000, 60)
+	in := make([]float32, 1000)
+	for i := range in {
+		in[i] = float32(math.Sin(float64(i) * 0.37))
+	}
+	f := NewFIRDecim(taps, 3)
+	var out []float32
+	for i := 0; i < len(in); i += 77 { // odd chunking
+		out = f.Process(in[i:min(len(in), i+77)], out)
+	}
+	// direct: output k covers padded input [3k, 3k+31)
+	pad := append(make([]float32, len(taps)-1), in...)
+	for k := range out {
+		var s float32
+		for j := range taps {
+			s += taps[j] * pad[3*k+j]
+		}
+		if math.Abs(float64(s-out[k])) > 1e-5 {
+			t.Fatalf("out[%d] = %v, want %v", k, out[k], s)
+		}
+	}
+}

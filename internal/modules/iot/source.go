@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/hugodrak/rfSuite/internal/sdr"
 	"io"
 	"net"
 	"os"
@@ -81,7 +82,7 @@ func (s Replay) Run(ctx context.Context, sink Sink, status func(string)) error {
 		if n == 0 && ctx.Err() == nil {
 			status("replay file has no events: " + s.File)
 		}
-		sleepCtx(ctx, 2*time.Second)
+		sdr.SleepCtx(ctx, 2*time.Second)
 	}
 	return nil
 }
@@ -104,7 +105,7 @@ func (s Net) Run(ctx context.Context, sink Sink, status func(string)) error {
 		c, err := d.DialContext(ctx, "tcp", addr)
 		if err != nil {
 			status("connect " + addr + ": " + err.Error())
-			sleepCtx(ctx, 3*time.Second)
+			sdr.SleepCtx(ctx, 3*time.Second)
 			continue
 		}
 		status("connected " + addr)
@@ -114,7 +115,7 @@ func (s Net) Run(ctx context.Context, sink Sink, status func(string)) error {
 		c.Close()
 		if ctx.Err() == nil {
 			status(fmt.Sprintf("disconnected %s: %v", addr, err))
-			sleepCtx(ctx, 2*time.Second)
+			sdr.SleepCtx(ctx, 2*time.Second)
 		}
 	}
 	return nil
@@ -147,21 +148,10 @@ func (s Net) udp(ctx context.Context, addr string, sink Sink, status func(string
 	return nil
 }
 
-func sleepCtx(ctx context.Context, d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
-}
-
 func sleepUntil(ctx context.Context, at time.Time) bool {
 	d := time.Until(at)
 	if d <= 0 {
 		return ctx.Err() == nil
 	}
-	return sleepCtx(ctx, d)
+	return sdr.SleepCtx(ctx, d)
 }

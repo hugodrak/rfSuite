@@ -1,6 +1,7 @@
 package cell
 
 import (
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"math/rand/v2"
 	"sync"
@@ -99,7 +100,7 @@ type Sim struct {
 
 	carriers []*simCarrierState
 
-	fft      *cfft
+	fft      *dsp.CFFT
 	win      []float32
 	mask     []float32 // per OLA bin amplitude
 	maskKey  [3]float64
@@ -115,7 +116,7 @@ type Sim struct {
 // NewSim creates a simulator for carriers.
 func NewSim(carriers []SimCarrier, seed uint64) *Sim {
 	s := &Sim{rng: rand.New(rand.NewPCG(seed, 0x5eed)), gainDB: simRefGainDB, trueErr: SimTrueErrPPM,
-		fft: newCFFT(olaN), win: make([]float32, olaN), olaTail: make([]complex64, olaN/2), scratch: make([]complex64, olaN)}
+		fft: dsp.NewCFFT(olaN), win: make([]float32, olaN), olaTail: make([]complex64, olaN/2), scratch: make([]complex64, olaN)}
 	for i := range s.win {
 		s.win[i] = float32(math.Sin(math.Pi * (float64(i) + 0.5) / olaN))
 	}
@@ -201,7 +202,7 @@ func (s *Sim) noise(n int) {
 			a := s.mask[k]
 			buf[k] = complex(a*float32(s.rng.NormFloat64()), a*float32(s.rng.NormFloat64()))
 		}
-		s.fft.inverse(buf)
+		s.fft.Inverse(buf)
 		// window (normalised so OLA of w² sums to 1); per-bin variance
 		// already gives the time-domain power
 		for i := range buf {

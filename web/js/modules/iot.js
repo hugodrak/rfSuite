@@ -10,9 +10,9 @@
 // Wireless M-Bus meters of others show header fields only (manufacturer,
 // ID, type, RSSI); decoded values appear only for the user's own meters
 // with a configured key (Swedish LEK: don't use content not meant for you).
-import { icon, setIcon } from '../icons.js';
+import { icon } from '../icons.js';
 import { esc, Link } from './common.js';
-import { D, num, setText, call } from './radio.js';
+import { D, num, setText, call, renderRunHead, renderTake } from './radio.js';
 
 export const IOT_PRESETS = [
   ['433', '433.92 MHz · EU sensors'],
@@ -352,12 +352,7 @@ export class IoT {
   renderHead() {
     const s = this.s || {};
     const run = s.state === 'running';
-    this.dot.className = 'dot ' + (this.linkOK === false ? 'lost' : (s.state || 'stopped'));
-    const src = String(s.receiver?.source || this.o.getConfig?.()?.iot?.source || '').toUpperCase();
-    setText(this.t.state, this.linkOK === false ? 'IoT · LINK LOST: reconnecting' : ['IoT', src, String(s.state || '').toUpperCase(), s.detail].filter(Boolean).join(' · '));
-    setIcon(this.pwr, run ? 'stop' : 'play');
-    setText(this.pwr.querySelector('span'), run ? 'STOP IOT' : 'START IOT');
-    this.pwr.classList.toggle('pri', !run);
+    renderRunHead({ dot: this.dot, state: this.t.state, pwr: this.pwr }, 'IoT', s, this.linkOK, s.receiver?.source || this.o.getConfig?.()?.iot?.source);
     this.renderTake();
     this.syncPreset();
     const st = s.stats || {};
@@ -373,11 +368,7 @@ export class IoT {
     for (const c of CAT_ORDER) setText(this.cn[c], bc[c] ? String(bc[c]) : '');
   }
 
-  renderTake() {
-    const txt = this.running() ? '' : this.o.takeover?.() || '';
-    this.t.take.hidden = !txt;
-    if (txt) setText(this.t.take.querySelector('span'), txt);
-  }
+  renderTake() { renderTake(this.t.take, this.running() ? '' : this.o.takeover?.() || ''); }
 
   match(d) {
     if (this.cat !== 'all' && d.category !== this.cat) return false;

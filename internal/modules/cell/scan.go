@@ -72,7 +72,7 @@ func mix(x []complex64, hz float64) {
 
 // psdEstimator computes averaged power spectra.
 type psdEstimator struct {
-	fft   *cfft
+	fft   *dsp.CFFT
 	win   []float32
 	wsum2 float64
 	buf   []complex64
@@ -80,7 +80,7 @@ type psdEstimator struct {
 }
 
 func newPSD() *psdEstimator {
-	p := &psdEstimator{fft: newCFFT(psdFFT), win: dsp.Hann(psdFFT), buf: make([]complex64, psdFFT), acc: make([]float64, psdFFT)}
+	p := &psdEstimator{fft: dsp.NewCFFT(psdFFT), win: dsp.Hann(psdFFT), buf: make([]complex64, psdFFT), acc: make([]float64, psdFFT)}
 	for _, w := range p.win {
 		p.wsum2 += float64(w) * float64(w)
 	}
@@ -96,7 +96,7 @@ func (p *psdEstimator) run(x []complex64) []float64 {
 		for i, w := range p.win {
 			p.buf[i] = x[s+i] * complex(w, 0)
 		}
-		p.fft.forward(p.buf)
+		p.fft.Forward(p.buf)
 		for i, v := range p.buf {
 			p.acc[i] += float64(abs2(v))
 		}

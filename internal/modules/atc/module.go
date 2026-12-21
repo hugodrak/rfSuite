@@ -59,14 +59,10 @@ type Module struct {
 	spec *dsp.Spectrum
 	log  *activityLog
 
+	life core.Lifecycle
+
 	mu      sync.Mutex
 	runCtx  context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	state   core.State
-	detail  string
-	warn    string
-	runDev  string
 	srcName string
 	started time.Time
 	dataDir string
@@ -87,7 +83,7 @@ type Module struct {
 	persistT     *time.Timer
 
 	// radio, valid while a session is open
-	tun       tuner
+	tun       sdr.Tuner
 	sim       *Sim
 	tunerName string
 	devIdx    *int
@@ -117,10 +113,10 @@ type Module struct {
 func New(cfg *config.Store) *Module {
 	c := cfg.Get()
 	m := &Module{cfg: cfg, hub: dsp.NewAudioHub(AudioRate),
-		spec:  dsp.NewSpectrum(specN, specRateHz, specFrames, SpecDBMin, SpecDBMax),
-		log:   newActivityLog(c.DataDir),
-		state: core.StateStopped, dataDir: c.DataDir,
-		status: map[string]chanStatus{}, decoded: map[string]bool{}, lastActive: map[string]int64{},
+		spec:    dsp.NewSpectrum(specN, specRateHz, specFrames, SpecDBMin, SpecDBMax),
+		log:     newActivityLog(c.DataDir),
+		dataDir: c.DataDir,
+		status:  map[string]chanStatus{}, decoded: map[string]bool{}, lastActive: map[string]int64{},
 		noiseMem: map[string]float64{}}
 	m.loadSettings(c.ATC)
 	cfg.OnChange(m.configChanged)
@@ -128,20 +124,6 @@ func New(cfg *config.Store) *Module {
 }
 
 // ---- settings ----
-
-func normGain(g string) (string, bool) {
-	g = strings.ToLower(strings.TrimSpace(g))
-	switch g {
-	case "", "auto", "agc":
-		return "auto", true
-	case "max":
-		return "max", true
-	}
-	if v, err := strconv.ParseFloat(strings.TrimSuffix(g, "db"), 64); err == nil && !math.IsNaN(v) {
-		return strconv.FormatFloat(math.Max(0, math.Min(60, v)), 'f', -1, 64), true
-	}
-	return "auto", false
-}
 
 func normMode(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
@@ -262,7 +244,7 @@ func (m *Module) loadSettings(c config.ATC) {
 	m.mode = normMode(c.Mode)
 	m.single = singleChan(c)
 	m.cfgFreq = c.FreqHz
-	m.gainSet, _ = normGain(c.Gain)
+	m.gainSet, _ = sdr.NormGain(c.Gain)
 	m.globalSq = c.SquelchDB
 	m.record = c.Record
 	m.ppm = c.PPM
@@ -288,7 +270,7 @@ func (m *Module) configChanged(c config.Config) {
 		m.mode = mode
 		m.planGen++
 	}
-	if g, _ := normGain(a.Gain); g != m.gainSet {
+	if g, _ := sdr.NormGain(a.Gain); g != m.gainSet {
 		m.gainSet = g
 		m.applyGainLocked(true)
 	}
@@ -327,111 +309,56 @@ func (m *Module) source() string {
 // ---- lifecycle ----
 
 func (m *Module) Info() core.Info {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	info := core.Info{ID: "atc", Name: "ATC", Order: 4, State: m.state, Detail: m.detail, UsesSDR: m.source() != "sim"}
-	if m.warn != "" && m.state == core.StateRunning {
-		info.Detail = m.warn
-	}
-	if m.cancel != nil && m.runDev != "" {
-		info.UsesSDR, info.Device = true, m.runDev
-	} else if info.UsesSDR {
-		info.Device = sdr.Normalize(string(m.cfg.Get().ATC.Device))
-	}
-	return info
+	base := core.Info{ID: "atc", Name: "ATC", Order: 4, UsesSDR: m.source() != "sim"}
+	return m.life.Info(base, sdr.Normalize(string(m.cfg.Get().ATC.Device)))
 }
 
 func (m *Module) Start(parent context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cancel != nil {
+	if m.life.Running() {
 		return nil
 	}
 	cfg := m.cfg.Get()
 	c := cfg.ATC
 	src := m.source()
-	m.devIdx, m.runDev = nil, ""
+	m.devIdx = nil
+	runDev := ""
 	if src == "rtltcp" {
 		idx, err := sdr.Resolve(string(c.Device))
 		if err != nil {
-			m.state, m.detail = core.StateError, err.Error()
+			m.life.Fail(err)
 			return err
 		}
-		m.devIdx, m.runDev = &idx, sdr.Normalize(string(c.Device))
+		m.devIdx, runDev = &idx, sdr.Normalize(string(c.Device))
 	}
-	ctx, cancel := context.WithCancel(parent)
-	m.runCtx, m.cancel, m.done = ctx, cancel, make(chan struct{})
-	m.state, m.detail, m.warn, m.srcName = core.StateRunning, "starting", "", src
+	ctx, done := m.life.Begin(parent, runDev)
+	m.runCtx, m.srcName = ctx, src
 	m.started = time.Now()
 	m.dataDir = cfg.DataDir
 	m.loadSettings(c)
-	go m.run(ctx, m.done, c)
+	go m.run(ctx, done, c)
 	return nil
 }
 
 func (m *Module) Stop() error {
-	m.mu.Lock()
-	cancel, done := m.cancel, m.done
-	m.mu.Unlock()
-	if cancel == nil {
-		return nil
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-	}
+	m.life.Stop(5 * time.Second)
 	return nil
-}
-
-func (m *Module) setDetail(s string) {
-	m.mu.Lock()
-	m.detail = s
-	m.mu.Unlock()
-}
-
-func (m *Module) setWarn(s string) {
-	m.mu.Lock()
-	m.warn = s
-	m.mu.Unlock()
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
 }
 
 func (m *Module) run(ctx context.Context, done chan struct{}, c config.ATC) {
 	defer close(done)
-	for ctx.Err() == nil {
-		err := m.session(ctx, c)
-		if ctx.Err() != nil {
-			break
-		}
-		msg := "source stopped"
-		if err != nil {
-			msg = err.Error()
-		}
-		log.Printf("atc: %s - restarting", msg)
-		m.setDetail("error: " + msg + " - restarting")
-		sleepCtx(ctx, 3*time.Second)
-	}
+	m.life.Supervise(ctx, "atc", 3*time.Second, func(ctx context.Context) error { return m.session(ctx, c) })
 	if c.BiasTee && m.devIdx != nil && c.Source != "sim" {
-		bctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := sdr.DisableBiasTee(bctx, *m.devIdx); err != nil {
-			log.Printf("atc: bias-tee off failed: %v", err)
-		}
-		cancel()
+		sdr.BiasTeeOff("atc", *m.devIdx)
 	}
 	m.mu.Lock()
-	m.state, m.detail, m.warn = core.StateStopped, "", ""
-	m.cancel, m.tun, m.sim = nil, nil, nil
+	m.tun, m.sim = nil, nil
 	m.statsValid = false
 	clear(m.status)
 	clear(m.decoded)
 	m.mu.Unlock()
+	m.life.End(nil)
 }
 
 // ---- planning ----

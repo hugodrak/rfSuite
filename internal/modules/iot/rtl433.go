@@ -157,7 +157,7 @@ func (s RTL433) Run(ctx context.Context, sink Sink, status func(string)) error {
 			msg += " (" + last + ")"
 		}
 		status(fmt.Sprintf("%s; restarting in %v", msg, backoff))
-		if !sleepCtx(ctx, backoff) {
+		if !sdr.SleepCtx(ctx, backoff) {
 			return nil
 		}
 	}

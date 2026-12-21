@@ -5,11 +5,11 @@
 // spectrum/waterfall with channel markers. State arrives over SSE (~5 Hz),
 // the spectrum over a second SSE (~12 Hz); both only while the page is shown.
 import { prefs } from '../prefs.js';
-import { icon, setIcon } from '../icons.js';
+import { icon } from '../icons.js';
 import { esc } from './common.js';
 import { Spectrum } from './spectrum.js';
 import { AudioPlayer } from '../audio.js';
-import { D, num, clamp01, setText, setW, call, PageStreams, gainOptions, syncGain, audioPanelHTML, AudioUI, receiverHTML, renderReceiver } from './radio.js';
+import { D, num, clamp01, setText, setW, call, PageStreams, gainOptions, syncGain, audioPanelHTML, AudioUI, receiverHTML, renderReceiver, renderRunHead, renderTake, renderOffline } from './radio.js';
 import { chanName, parseChan, snap833, snap25, STEP833, inAirband, sameChan, tsMs } from './airband.js';
 import { ChannelPicker, ChannelEditor } from './atc-picker.js';
 
@@ -461,12 +461,7 @@ export class ATC {
     const now = performance.now();
     if (this.pending != null && now - this.pendingAt > 2500) this.pending = null;
     if (this.pendMode && now - this.pendModeAt > 2500) this.pendMode = null;
-    this.dot.className = 'dot ' + (this.linkOK === false ? 'lost' : (s.state || 'stopped'));
-    const src = String(r.source || this.o.getConfig()?.atc?.source || '').toUpperCase();
-    setText(this.t.state, this.linkOK === false ? 'ATC · LINK LOST: reconnecting' : ['ATC', src, String(s.state || '').toUpperCase(), s.detail].filter(Boolean).join(' · '));
-    setIcon(this.pwr, run ? 'stop' : 'play');
-    setText(this.pwr.querySelector('span'), run ? 'STOP ATC' : 'START ATC');
-    this.pwr.classList.toggle('pri', !run);
+    renderRunHead({ dot: this.dot, state: this.t.state, pwr: this.pwr }, 'ATC', s, this.linkOK, r.source || this.o.getConfig()?.atc?.source);
     this.renderTake();
     // mode + readout
     const m = this.mode();
@@ -523,20 +518,10 @@ export class ATC {
     this.spec.dirty = true;
     renderReceiver(this.rv, r, s.gain_db);
     // stopped overlay on the spectrum
-    const off = this.t.off;
-    off.hidden = run;
-    if (!run) {
-      const take = this.o.takeover?.() || '';
-      const html = `<div>${icon('offline')}<b>ATC ${esc(String(s.state || 'stopped').toUpperCase())}</b></div><div class="mut">${esc(s.detail || 'Press START ATC (top left) or the play button in the top bar.')}</div>${take ? `<div class="fm-take">${icon('warning-sign')}<span>${esc(take)}</span></div>` : ''}`;
-      if (off.dataset.h !== html) { off.dataset.h = html; off.innerHTML = html; }
-    }
+    renderOffline(this.t.off, !run, 'ATC', s, run ? '' : this.o.takeover?.() || '');
   }
 
-  renderTake() {
-    const txt = this.running() ? '' : this.o.takeover?.() || '';
-    this.t.take.hidden = !txt;
-    if (txt) setText(this.t.take.querySelector('span'), txt);
-  }
+  renderTake() { renderTake(this.t.take, this.running() ? '' : this.o.takeover?.() || ''); }
 
   // cards are rebuilt only when the channel set changes; live fields are
   // written in place

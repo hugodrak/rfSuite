@@ -1,6 +1,7 @@
 package fm
 
 import (
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"slices"
 )
@@ -30,7 +31,7 @@ type scanPoint struct {
 	Pow    float64 // linear, normalised (full scale tone = 1)
 }
 
-func (p scanPoint) DB() float64 { return db10(p.Pow) }
+func (p scanPoint) DB() float64 { return dsp.DB10(p.Pow) }
 
 // sweepCenters returns the tuner centres covering the band.
 func sweepCenters() []int64 {
@@ -44,14 +45,14 @@ func sweepCenters() []int64 {
 // measureWindow computes the averaged spectrum of a capture (u8 IQ at
 // rate) and returns the grid points inside the usable window plus the
 // per-bin powers (for the noise estimate).
-func measureWindow(iq []byte, center int64, rate int, f *fft, win, re, im []float32) (pts []scanPoint, bins []float64) {
+func measureWindow(iq []byte, center int64, rate int, f *dsp.FFT, win, re, im []float32) (pts []scanPoint, bins []float64) {
 	n := scanFFTN
 	acc := make([]float64, n)
 	frames := 0
 	total := len(iq) / 2
 	hop := max(n, (total-n)/scanFrames)
 	for pos := 0; pos+n <= total && frames < scanFrames; pos += hop {
-		powerSpectrum(f, win, iq[2*pos:2*(pos+n)], re, im)
+		dsp.PowerSpectrum(f, win, iq[2*pos:2*(pos+n)], re, im)
 		for i := range acc {
 			acc[i] += float64(re[i])
 		}

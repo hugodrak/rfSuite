@@ -20,22 +20,18 @@ type Module struct {
 	cfg     *config.Store
 	Tracker *Tracker
 
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	done    chan struct{}
-	state   core.State
-	detail  string
-	srcName string // effective source
-	runDev  string // device spec in use while running ("" if not an SDR source)
+	life    core.Lifecycle
+	startMu sync.Mutex // serialises Start
+	srcName string     // effective source
 
-	rateWin  rateCounter // all frames from the source
-	validWin rateCounter // valid frames
+	rateWin  sdr.RateCounter // all frames from the source
+	validWin sdr.RateCounter // valid frames
 	rx       RxStats
-	hist     history
+	hist     sdr.History
 }
 
 func New(cfg *config.Store) *Module {
-	m := &Module{cfg: cfg, Tracker: NewTracker(), state: core.StateStopped}
+	m := &Module{cfg: cfg, Tracker: NewTracker()}
 	apply := func(c config.Config) { m.Tracker.SetReceiver(c.Receiver.Lat, c.Receiver.Lon, c.Receiver.Set) }
 	apply(cfg.Get())
 	cfg.OnChange(apply)
@@ -43,15 +39,8 @@ func New(cfg *config.Store) *Module {
 }
 
 func (m *Module) Info() core.Info {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	info := core.Info{ID: "adsb", Name: "ADS-B", Order: 1, State: m.state, Detail: m.detail, UsesSDR: m.usesSDR()}
-	if m.cancel != nil && m.runDev != "" {
-		info.UsesSDR, info.Device = true, m.runDev // what we actually hold
-	} else if info.UsesSDR {
-		info.Device = sdr.Normalize(string(m.cfg.Get().ADSB.Device))
-	}
-	return info
+	base := core.Info{ID: "adsb", Name: "ADS-B", Order: 1, UsesSDR: m.usesSDR()}
+	return m.life.Info(base, sdr.Normalize(string(m.cfg.Get().ADSB.Device)))
 }
 
 func (m *Module) usesSDR() bool {
@@ -97,55 +86,48 @@ func (m *Module) source() (Source, string, error) {
 }
 
 func (m *Module) Start(parent context.Context) error {
-	m.mu.Lock()
-	if m.cancel != nil {
-		m.mu.Unlock()
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	if m.life.Running() {
 		return nil
 	}
 	src, name, err := m.source()
 	if err != nil {
-		m.state, m.detail = core.StateError, err.Error()
-		m.mu.Unlock()
+		m.life.Fail(err)
 		return err
 	}
 	var rec *recorder
 	if path := m.cfg.Get().ADSB.RecordFile; path != "" {
 		if rec, err = openRecorder(path); err != nil {
-			m.state, m.detail = core.StateError, "record: "+err.Error()
-			m.mu.Unlock()
+			m.life.Fail(fmt.Errorf("record: %w", err))
 			return err
 		}
 		log.Printf("adsb: recording raw frames to %s", path)
 	}
-	ctx, cancel := context.WithCancel(parent)
-	m.cancel, m.done = cancel, make(chan struct{})
-	m.state, m.detail, m.srcName = core.StateRunning, "starting", name
-	m.runDev = ""
+	runDev := ""
 	if name == "rtlsdr" || name == "rtl_adsb" {
-		m.runDev = sdr.Normalize(string(m.cfg.Get().ADSB.Device))
+		runDev = sdr.Normalize(string(m.cfg.Get().ADSB.Device))
 	}
-	done := m.done
-	m.mu.Unlock()
+	m.srcName = name
+	ctx, done := m.life.Begin(parent, runDev)
 	m.rx.reset(name)
 	m.Tracker.ResetSession()
 
 	sink := func(b []byte, sig float64) {
-		m.rateWin.add()
+		m.rateWin.Add()
 		if rec != nil {
 			rec.write(b, sig) // before Ingest: Decode may repair bits in place
 		}
 		if m.Tracker.Ingest(b, sig) {
-			m.validWin.add()
+			m.validWin.Add()
 			if sig >= 0 {
-				m.rx.addSignal(sig)
+				m.rx.AddSignal(sig)
 			}
 		}
 	}
 	status := func(s string) {
 		log.Printf("adsb: %s", s)
-		m.mu.Lock()
-		m.detail = s
-		m.mu.Unlock()
+		m.life.SetDetail(s)
 	}
 	go m.sampleHistory(ctx)
 	go func() {
@@ -154,31 +136,18 @@ func (m *Module) Start(parent context.Context) error {
 			defer rec.close()
 		}
 		err := src.Run(ctx, sink, status)
-		m.mu.Lock()
 		if err != nil && ctx.Err() == nil {
-			m.state, m.detail = core.StateError, err.Error()
 			log.Printf("adsb: %v", err)
 		} else {
-			m.state, m.detail = core.StateStopped, ""
+			err = nil
 		}
-		m.cancel = nil
-		m.mu.Unlock()
+		m.life.End(err)
 	}()
 	return nil
 }
 
 func (m *Module) Stop() error {
-	m.mu.Lock()
-	cancel, done := m.cancel, m.done
-	m.mu.Unlock()
-	if cancel == nil {
-		return nil
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-	}
+	m.life.Stop(3 * time.Second)
 	return nil
 }
 
@@ -193,7 +162,7 @@ type snapshot struct {
 
 func (m *Module) snapshot() snapshot {
 	ac, st := m.Tracker.Snapshot()
-	st.Rate = m.rateWin.rate()
+	st.Rate = m.rateWin.Rate()
 	info := m.Info()
 	return snapshot{Now: time.Now().UnixMilli(), Stats: st, State: info.State, Detail: info.Detail,
 		Receiver: m.receiver(info.State == core.StateRunning, len(ac)), Aircraft: ac}
@@ -209,7 +178,7 @@ func (m *Module) receiver(running bool, aircraftNow int) ReceiverInfo {
 	if ri.MsgsTotal > ss.Valid {
 		ri.MsgsRejected = ri.MsgsTotal - ss.Valid
 	}
-	ri.Rate = m.validWin.rate()
+	ri.Rate = m.validWin.Rate()
 	ri.AircraftNow, ri.AircraftUnique = aircraftNow, ss.Unique
 	if ss.HasRef {
 		r := round1(ss.MaxRangeNM)
@@ -232,18 +201,16 @@ func (m *Module) sampleHistory(ctx context.Context) {
 			return
 		case now := <-t.C:
 			ac, st := m.Tracker.Snapshot()
-			p := HistPoint{T: now.UnixMilli() / 10000 * 10000, Rate: m.validWin.rate(), Aircraft: len(ac), WithPos: st.WithPos}
-			m.rx.mu.Lock()
-			if mean, _, _, ok := m.rx.signalOver(10); ok {
-				p.SignalDBFS = dbfsPtr(mean)
+			p := sdr.HistPoint{T: now.UnixMilli() / 10000 * 10000, Rate: m.validWin.Rate(), Count: len(ac), WithPos: st.WithPos}
+			if mean, _, _, ok := m.rx.SignalOver(10); ok {
+				p.SignalDBFS = sdr.DBFSPtr(mean)
 			}
 			p.NoiseDBFS = m.rx.noiseDBFS()
-			m.rx.mu.Unlock()
 			if r := m.Tracker.TakeBucketRange(); r > 0 {
 				v := round1(r)
 				p.MaxRangeNM = &v
 			}
-			m.hist.add(p)
+			m.hist.Add(p)
 		}
 	}
 }
@@ -268,46 +235,9 @@ func (m *Module) Mount(mux *http.ServeMux, p string) {
 	// last 60 min in 1-min buckets; ?res=10s for the last 5 min in 10 s buckets
 	mux.HandleFunc("GET "+p+"stats/history", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("res") == "10s" {
-			core.WriteJSON(w, m.hist.tenSec())
+			core.WriteJSON(w, histJSON(m.hist.TenSec()))
 			return
 		}
-		core.WriteJSON(w, m.hist.minutes())
+		core.WriteJSON(w, histJSON(m.hist.Minutes()))
 	})
-}
-
-// rateCounter tracks messages/second over a sliding window of 1s buckets.
-type rateCounter struct {
-	mu      sync.Mutex
-	buckets [10]int
-	sec     int64
-}
-
-func (r *rateCounter) roll(now int64) {
-	if r.sec == 0 {
-		r.sec = now
-	}
-	for r.sec < now {
-		r.sec++
-		r.buckets[r.sec%10] = 0
-	}
-}
-
-func (r *rateCounter) add() {
-	now := time.Now().Unix()
-	r.mu.Lock()
-	r.roll(now)
-	r.buckets[now%10]++
-	r.mu.Unlock()
-}
-
-func (r *rateCounter) rate() float64 {
-	now := time.Now().Unix()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.roll(now)
-	sum := 0
-	for i := int64(1); i <= 5; i++ { // last 5 complete seconds
-		sum += r.buckets[(now-i)%10]
-	}
-	return float64(sum) / 5
 }

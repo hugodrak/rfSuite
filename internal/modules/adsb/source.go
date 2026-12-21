@@ -9,7 +9,6 @@ import (
 	"math"
 	"net"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -91,54 +90,14 @@ type RTLAdsb struct {
 }
 
 func (s RTLAdsb) Run(ctx context.Context, sink Sink, status func(string)) error {
-	bin, err := exec.LookPath("rtl_adsb")
-	if err != nil {
-		return fmt.Errorf("rtl_adsb not found in PATH (brew install librtlsdr / apt install rtl-sdr)")
+	// rtl_adsb calls rtlsdr_set_bias_tee(-T flag) itself, so -T is
+	// required to keep it on; rtl_biast is only used if -T is missing.
+	t := sdr.RTLTool{Name: "adsb", Tool: "rtl_adsb", Device: s.Device, Gain: sdr.ResolveGain(s.Gain, defaultGain), PPM: s.PPM,
+		BiasTee: s.BiasTee, FreqHz: adsbFreq, RateHz: 2000000}
+	if s.Rx != nil {
+		t.Rx = &s.Rx.RxStats
 	}
-	gain := resolveGain(s.Gain)
-	if err := checkBiasTee(bin, s.BiasTee); err != nil {
-		return err
-	}
-	if s.BiasTee {
-		defer biasTeeOff(s.Device)
-	}
-	for ctx.Err() == nil {
-		// rtl_adsb calls rtlsdr_set_bias_tee(-T flag) itself, so -T is
-		// required to keep it on; rtl_biast is only used if -T is missing.
-		extra, err := sdr.PrepareBiasTee(ctx, bin, s.Device, s.BiasTee)
-		if err != nil {
-			status("error: " + err.Error())
-			sleepCtx(ctx, 3*time.Second)
-			continue
-		}
-		args := []string{"-d", strconv.Itoa(s.Device)}
-		if gain != "" {
-			args = append(args, "-g", gain)
-		}
-		if s.PPM != 0 {
-			args = append(args, "-p", strconv.Itoa(s.PPM))
-		}
-		args = append(args, extra...)
-		if s.Rx != nil {
-			s.Rx.SetRadio(s.Device, adsbFreq, 2000000, parseGainPtr(gain), s.PPM)
-		}
-		cmd := exec.CommandContext(ctx, bin, args...)
-		stdout, _ := cmd.StdoutPipe()
-		stderr, _ := cmd.StderrPipe()
-		if err := cmd.Start(); err != nil {
-			status("error: " + err.Error())
-		} else {
-			status("rtl_adsb running")
-			go parseRTLStderr("rtl_adsb", stderr, s.Rx, make(chan string, 1))
-			_ = scanAVR(ctx, stdout, sink)
-			err := cmd.Wait()
-			if ctx.Err() == nil {
-				status(fmt.Sprintf("rtl_adsb exited (%v), restarting", err))
-			}
-		}
-		sleepCtx(ctx, 2*time.Second)
-	}
-	return nil
+	return t.Run(ctx, status, func(stdout io.Reader) { _ = scanAVR(ctx, stdout, sink) })
 }
 
 // AVRTCP connects to a raw AVR feed (dump1090/readsb port 30002).
@@ -215,7 +174,7 @@ func dialLoop(ctx context.Context, addr string, status func(string), fn func(net
 		c, err := d.DialContext(ctx, "tcp", addr)
 		if err != nil {
 			status("connect " + addr + ": " + err.Error())
-			sleepCtx(ctx, 3*time.Second)
+			sdr.SleepCtx(ctx, 3*time.Second)
 			continue
 		}
 		status("connected " + addr)
@@ -224,7 +183,7 @@ func dialLoop(ctx context.Context, addr string, status func(string), fn func(net
 		c.Close()
 		if ctx.Err() == nil {
 			status(fmt.Sprintf("disconnected %s: %v", addr, err))
-			sleepCtx(ctx, 2*time.Second)
+			sdr.SleepCtx(ctx, 2*time.Second)
 		}
 	}
 	return nil
@@ -314,15 +273,8 @@ func (s Replay) Run(ctx context.Context, sink Sink, status func(string)) error {
 		f.Close()
 		if lines == 0 && ctx.Err() == nil {
 			status("replay file has no frames: " + s.File)
-			sleepCtx(ctx, 5*time.Second)
+			sdr.SleepCtx(ctx, 5*time.Second)
 		}
 	}
 	return nil
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
 }

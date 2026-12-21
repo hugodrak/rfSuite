@@ -55,30 +55,6 @@ func TestPilotPLLLock(t *testing.T) {
 	}
 }
 
-func TestFIRDecimMatchesDirect(t *testing.T) {
-	taps := kaiserLowpass(31, 10_000, 100_000, 60)
-	in := make([]float32, 1000)
-	for i := range in {
-		in[i] = float32(math.Sin(float64(i) * 0.37))
-	}
-	f := newFIRDecim(taps, 3)
-	var out []float32
-	for i := 0; i < len(in); i += 77 { // odd chunking
-		out = f.process(in[i:min(len(in), i+77)], out)
-	}
-	// direct: output k covers padded input [3k, 3k+31)
-	pad := append(make([]float32, len(taps)-1), in...)
-	for k := range out {
-		var s float32
-		for j := range taps {
-			s += taps[j] * pad[3*k+j]
-		}
-		if math.Abs(float64(s-out[k])) > 1e-5 {
-			t.Fatalf("out[%d] = %v, want %v", k, out[k], s)
-		}
-	}
-}
-
 func TestRDSSyndromeAndSync(t *testing.T) {
 	// a valid block's syndrome is its offset word
 	for off := range offsetWords {
@@ -207,22 +183,5 @@ func TestClampFreq(t *testing.T) {
 		if got := clampFreq(in); got != want {
 			t.Errorf("clamp(%d) = %d, want %d", in, got, want)
 		}
-	}
-}
-
-func TestStuckPattern(t *testing.T) {
-	b := make([]byte, 5*stuckPeriod)
-	for i := range b {
-		b[i] = byte(i % stuckPeriod * 7)
-	}
-	if !isStuckPattern(b) {
-		t.Fatal("repeating stream not detected")
-	}
-	r := rand.New(rand.NewPCG(1, 1))
-	for i := range b {
-		b[i] = byte(r.IntN(256))
-	}
-	if isStuckPattern(b) {
-		t.Fatal("noise flagged as stuck")
 	}
 }

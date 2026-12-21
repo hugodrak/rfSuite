@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/hugodrak/rfSuite/internal/sdr"
 	"io"
 	"math"
 	"net"
@@ -87,7 +88,7 @@ func (s NMEATCP) Run(ctx context.Context, sink Sink, reject func(int), status fu
 		c, err := d.DialContext(ctx, "tcp", s.Addr)
 		if err != nil {
 			status("connect " + s.Addr + ": " + err.Error())
-			sleepCtx(ctx, 3*time.Second)
+			sdr.SleepCtx(ctx, 3*time.Second)
 			continue
 		}
 		status("connected " + s.Addr)
@@ -97,7 +98,7 @@ func (s NMEATCP) Run(ctx context.Context, sink Sink, reject func(int), status fu
 		c.Close()
 		if ctx.Err() == nil {
 			status(fmt.Sprintf("disconnected %s: %v", s.Addr, err))
-			sleepCtx(ctx, 2*time.Second)
+			sdr.SleepCtx(ctx, 2*time.Second)
 		}
 	}
 	return nil
@@ -215,17 +216,8 @@ func (s Replay) Run(ctx context.Context, sink Sink, reject func(int), status fun
 		f.Close()
 		if frames == 0 && ctx.Err() == nil {
 			status("replay file has no AIS sentences: " + s.File)
-			sleepCtx(ctx, 5*time.Second)
+			sdr.SleepCtx(ctx, 5*time.Second)
 		}
 	}
 	return nil
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-	case <-t.C:
-	}
 }

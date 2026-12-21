@@ -1,6 +1,7 @@
 package cell
 
 import (
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"sort"
 )
@@ -22,7 +23,7 @@ type corrTemplate struct {
 }
 
 type correlator struct {
-	fft   *cfft
+	fft   *dsp.CFFT
 	tpl   []corrTemplate
 	blk   []complex64
 	tmp   []complex64
@@ -32,7 +33,7 @@ type correlator struct {
 
 // newCorrelator builds templates from time-domain 128-sample replicas.
 func newCorrelator(replicas [][nFFT]complex64) *correlator {
-	c := &correlator{fft: newCFFT(corrBlock), blk: make([]complex64, corrBlock), tmp: make([]complex64, corrBlock)}
+	c := &correlator{fft: dsp.NewCFFT(corrBlock), blk: make([]complex64, corrBlock), tmp: make([]complex64, corrBlock)}
 	for _, r := range replicas {
 		var t corrTemplate
 		// unit energy per half
@@ -46,7 +47,7 @@ func newCorrelator(replicas [][nFFT]complex64) *correlator {
 			for i := range halfLen {
 				buf[i] = r[h*halfLen+i] * complex(sc, 0)
 			}
-			c.fft.forward(buf)
+			c.fft.Forward(buf)
 			for i := range buf {
 				buf[i] = conj(buf[i])
 			}
@@ -77,14 +78,14 @@ func (c *correlator) run(x []complex64) int {
 	for s := 0; s < nHalf; s += corrStep {
 		n := copy(c.blk, x[s:])
 		clear(c.blk[n:])
-		c.fft.forward(c.blk)
+		c.fft.Forward(c.blk)
 		for t, tp := range c.tpl {
 			for h := range 2 {
 				hh := tp.h[h]
 				for i, v := range c.blk {
 					c.tmp[i] = v * hh[i]
 				}
-				c.fft.inverse(c.tmp)
+				c.fft.Inverse(c.tmp)
 				dst := c.a[t]
 				off := s
 				if h == 1 {

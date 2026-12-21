@@ -2,6 +2,7 @@ package fm
 
 import (
 	"fmt"
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"strings"
 	"testing"
@@ -96,7 +97,7 @@ func TestSimMonoStation(t *testing.T) {
 func TestSimScanFindsStations(t *testing.T) {
 	sim := NewSim(DefaultSimStations)
 	sim.SetRate(ScanRate)
-	f, win := newFFT(scanFFTN), hann(scanFFTN)
+	f, win := dsp.NewFFT(scanFFTN), dsp.Hann(scanFFTN)
 	re, im := make([]float32, scanFFTN), make([]float32, scanFFTN)
 	buf := make([]byte, scanCaptureBytes)
 	var pts []scanPoint

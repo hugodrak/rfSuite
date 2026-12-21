@@ -3,6 +3,7 @@ package atc
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/hugodrak/rfSuite/internal/sdr"
 	"io"
 	"log"
 	"math"
@@ -115,9 +116,9 @@ func (m *Module) snapshot() State {
 	s := State{Now: time.Now().UnixMilli(), State: info.State, Detail: info.Detail, Mode: m.mode,
 		FreqHz: m.single.FreqHz, Gain: m.gainSet, SampleRate: IQRate, Label: m.single.Label(),
 		SpacingKHz: m.single.SpacingKHz, SquelchDB: m.globalSq, Record: m.record, Active: []string{}, SquelchAutoOffsetDB: autoOpenDB}
-	running := m.cancel != nil && m.tun != nil
+	running := m.life.Running() && m.tun != nil
 	ri := ReceiverInfo{Source: m.source(), AudioListeners: m.hub.Listeners(), AudioDropped: m.hub.Dropped(), PPM: m.ppm}
-	if m.cancel != nil {
+	if m.life.Running() {
 		ri.Source = m.srcName
 		ri.UptimeS = math.Round(time.Since(m.started).Seconds()*10) / 10
 	}
@@ -366,7 +367,7 @@ func (m *Module) Mount(mux *http.ServeMux, p string) {
 			return
 		}
 		raw := strings.Trim(string(req.Gain), "\" ")
-		g, ok := normGain(raw)
+		g, ok := sdr.NormGain(raw)
 		if !ok {
 			httpErr(w, "bad gain "+raw, http.StatusBadRequest)
 			return

@@ -9,7 +9,7 @@ import { icon, setIcon } from '../icons.js';
 import { esc } from './common.js';
 import { Spectrum } from './spectrum.js';
 import { AudioPlayer } from '../audio.js';
-import { D, num, mhz, clamp01, setText, setW, call, PageStreams, gainOptions, syncGain, audioPanelHTML, AudioUI, receiverHTML, renderReceiver } from './radio.js';
+import { D, num, mhz, clamp01, setText, setW, call, PageStreams, gainOptions, syncGain, audioPanelHTML, AudioUI, receiverHTML, renderReceiver, renderRunHead, renderTake, renderOffline } from './radio.js';
 
 const BAND_LO = 87.5e6, BAND_HI = 108e6;
 const TYPE_LO = 64e6, TYPE_HI = 108.1e6;
@@ -425,12 +425,7 @@ ${audioPanelHTML()}
     const r = s.receiver || {};
     const run = s.state === 'running';
     // head
-    this.dot.className = 'dot ' + (this.linkOK === false ? 'lost' : (s.state || 'stopped'));
-    const src = String(r.source || this.o.getConfig()?.fm?.source || '').toUpperCase();
-    setText(this.t.state, this.linkOK === false ? 'FM · LINK LOST: reconnecting' : ['FM', src, String(s.state || '').toUpperCase(), s.detail].filter(Boolean).join(' · '));
-    setIcon(this.pwr, run ? 'stop' : 'play');
-    setText(this.pwr.querySelector('span'), run ? 'STOP FM' : 'START FM');
-    this.pwr.classList.toggle('pri', !run);
+    renderRunHead({ dot: this.dot, state: this.t.state, pwr: this.pwr }, 'FM', s, this.linkOK, r.source || this.o.getConfig()?.fm?.source);
     this.renderTake();
     this.renderDisplay();
     // meters
@@ -459,12 +454,7 @@ ${audioPanelHTML()}
     this.renderStationsHot();
   }
 
-  renderTake() {
-    const run = this.running();
-    const txt = run ? '' : this.o.takeover?.() || '';
-    this.t.take.hidden = !txt;
-    if (txt) setText(this.t.take.querySelector('span'), txt);
-  }
+  renderTake() { renderTake(this.t.take, this.running() ? '' : this.o.takeover?.() || ''); }
 
   renderDisplay() {
     const s = this.s || {};
@@ -522,14 +512,8 @@ ${audioPanelHTML()}
     // presets highlight
     for (const b of this.presEl.children) b.classList.toggle('on', f != null && Math.abs(Number(b.dataset.hz) - f) < 5e3);
     // stopped overlay on the spectrum
-    const off = this.t.off;
     const showOff = !this.running();
-    off.hidden = !showOff;
-    if (showOff) {
-      const take = this.o.takeover?.() || '';
-      const html = `<div>${icon('offline')}<b>FM ${esc(String(s.state || 'stopped').toUpperCase())}</b></div><div class="mut">${esc(s.detail || 'Press START FM (top left) or the play button in the top bar.')}</div>${take ? `<div class="fm-take">${icon('warning-sign')}<span>${esc(take)}</span></div>` : ''}`;
-      if (off.dataset.h !== html) { off.dataset.h = html; off.innerHTML = html; }
-    }
+    renderOffline(this.t.off, showOff, 'FM', s, showOff ? this.o.takeover?.() || '' : '');
   }
 
   renderPresets() {

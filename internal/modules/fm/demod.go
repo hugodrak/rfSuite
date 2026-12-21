@@ -1,6 +1,7 @@
 package fm
 
 import (
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 )
 
@@ -90,12 +91,12 @@ type Demod struct {
 	mixRe, mixIm [24]float32 // e^{-j2π·250k·n/1.2M}; period 24 samples
 	mixIdx       int
 	wi, wq       []float32
-	chI, chQ     *firDecim
+	chI, chQ     *dsp.FIRDecim
 	di, dq       []float32
 	prevI, prevQ float32
 	mpx, side    []float32
 	pll          pilotPLL
-	monoF, sideF *firDecim
+	monoF, sideF *dsp.FIRDecim
 	mono, sideO  []float32
 	deL, deR     deemph
 	pcm          []int16
@@ -120,11 +121,11 @@ func NewDemod(tauUS int) *Demod {
 		d.mixRe[i], d.mixIm[i] = float32(math.Cos(a)), float32(math.Sin(a))
 	}
 	fs := float64(IQRate)
-	ct := kaiserLowpass(kaiserTaps(60, 40_000, fs), 118_000, fs, 60)
-	d.chI, d.chQ = newFIRDecim(ct, chanDecim), newFIRDecim(ct, chanDecim)
+	ct := dsp.KaiserLowpass(dsp.KaiserTaps(60, 40_000, fs), 118_000, fs, 60)
+	d.chI, d.chQ = dsp.NewFIRDecim(ct, chanDecim), dsp.NewFIRDecim(ct, chanDecim)
 	ms := float64(MPXRate)
-	at := kaiserLowpass(kaiserTaps(65, 3_400, ms), 16_600, ms, 65)
-	d.monoF, d.sideF = newFIRDecim(at, audioDecim), newFIRDecim(at, audioDecim)
+	at := dsp.KaiserLowpass(dsp.KaiserTaps(65, 3_400, ms), 16_600, ms, 65)
+	d.monoF, d.sideF = dsp.NewFIRDecim(at, audioDecim), dsp.NewFIRDecim(at, audioDecim)
 	d.rdsd = newRDSDemod()
 	d.sync.onGroup = d.RDS.group
 	d.SetDeemphasis(tauUS)
@@ -144,10 +145,10 @@ func (d *Demod) SetStereo(on bool) { d.stereoOn = on }
 // Reset clears all filter/PLL/RDS state (after a retune).
 func (d *Demod) Reset() {
 	d.mixIdx = 0
-	d.chI.reset()
-	d.chQ.reset()
-	d.monoF.reset()
-	d.sideF.reset()
+	d.chI.Reset()
+	d.chQ.Reset()
+	d.monoF.Reset()
+	d.sideF.Reset()
 	d.prevI, d.prevQ = 0, 0
 	d.pll.reset()
 	d.rdsd.reset()
@@ -191,7 +192,7 @@ func (d *Demod) Process(iq []byte, wantAudio bool) []int16 {
 		if bq == 0 || bq == 255 {
 			clip++
 		}
-		x, y := u8lut[bi], u8lut[bq]
+		x, y := dsp.U8LUT[bi], dsp.U8LUT[bq]
 		wpow += float64(x*x + y*y)
 		c, s := d.mixRe[k], d.mixIm[k]
 		wi[i] = x*c - y*s
@@ -201,8 +202,8 @@ func (d *Demod) Process(iq []byte, wantAudio bool) []int16 {
 		}
 	}
 	d.mixIdx = k
-	d.di = d.chI.process(wi, d.di[:0])
-	d.dq = d.chQ.process(wq, d.dq[:0])
+	d.di = d.chI.Process(wi, d.di[:0])
+	d.dq = d.chQ.Process(wq, d.dq[:0])
 
 	m := len(d.di)
 	d.mpx = grow(d.mpx, m)
@@ -266,8 +267,8 @@ func (d *Demod) Process(iq []byte, wantAudio bool) []int16 {
 	if !wantAudio {
 		return nil
 	}
-	d.mono = d.monoF.process(d.mpx, d.mono[:0])
-	d.sideO = d.sideF.process(d.side, d.sideO[:0])
+	d.mono = d.monoF.Process(d.mpx, d.mono[:0])
+	d.sideO = d.sideF.Process(d.side, d.sideO[:0])
 	na := min(len(d.mono), len(d.sideO))
 	if cap(d.pcm) < 2*na {
 		d.pcm = make([]int16, 2*na, 2*na+2*na/4)

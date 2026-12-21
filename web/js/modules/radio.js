@@ -1,9 +1,10 @@
-// Shared building blocks for the full-page radio modules (FM, ATC): value
-// formatting, JSON calls, stream lifecycle (pause while hidden), gain
-// selector, audio panel and receiver stats grid. All renderers write the DOM
-// in place and only when a value changes.
+// Shared building blocks for the full-page radio modules (FM, ATC, CELL,
+// IoT): value formatting, JSON calls, stream lifecycle (pause while
+// hidden), head bar (status + START/STOP), takeover hint, stopped overlay,
+// gain selector, audio panel and receiver stats grid. All renderers write
+// the DOM in place and only when a value changes.
 import { icon, setIcon } from '../icons.js';
-import { Link } from './common.js';
+import { esc, Link } from './common.js';
 
 export const D = '—';
 // RTL-SDR R820T/R828D gain steps (dB)
@@ -54,6 +55,33 @@ export class PageStreams {
     this.on = want;
     if (want) { this.state.connect(); this.spec.connect(); } else { this.state.close(); this.spec.close(); }
   }
+}
+
+// Head bar of a page module: status dot, "NAME · SRC · STATE · detail" line
+// and the START/STOP button. h = { dot, state, pwr }; src is the source name.
+export function renderRunHead(h, name, s, linkOK, src) {
+  const run = s.state === 'running';
+  const cls = 'dot ' + (linkOK === false ? 'lost' : (s.state || 'stopped'));
+  if (h.dot.className !== cls) h.dot.className = cls;
+  setText(h.state, linkOK === false ? `${name} · LINK LOST: reconnecting` : [name, String(src || '').toUpperCase(), String(s.state || '').toUpperCase(), s.detail].filter(Boolean).join(' · '));
+  if (!h.pwr) return;
+  setIcon(h.pwr, run ? 'stop' : 'play');
+  setText(h.pwr.querySelector('span'), `${run ? 'STOP' : 'START'} ${name.toUpperCase()}`);
+  h.pwr.classList.toggle('pri', !run);
+}
+
+// Takeover hint ("starting stops X on the same dongle"): el holds a <span>.
+export function renderTake(el, txt) {
+  el.hidden = !txt;
+  if (txt) setText(el.querySelector('span'), txt);
+}
+
+// "Stopped" overlay over a page's spectrum; rebuilt only when its text changes.
+export function renderOffline(off, show, name, s, take) {
+  off.hidden = !show;
+  if (!show) return;
+  const html = `<div>${icon('offline')}<b>${name} ${esc(String(s.state || 'stopped').toUpperCase())}</b></div><div class="mut">${esc(s.detail || `Press START ${name} (top left) or the play button in the top bar.`)}</div>${take ? `<div class="fm-take">${icon('warning-sign')}<span>${esc(take)}</span></div>` : ''}`;
+  if (off.dataset.h !== html) { off.dataset.h = html; off.innerHTML = html; }
 }
 
 // gain <select>: auto + the tuner's steps

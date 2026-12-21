@@ -10,7 +10,7 @@ import { prefs } from '../prefs.js';
 import { icon, setIcon } from '../icons.js';
 import { esc, Link, LiveTable, DetailCard } from './common.js';
 import { Spectrum } from './spectrum.js';
-import { D, num, setText, setW, call, gainOptions, syncGain, upt } from './radio.js';
+import { D, num, setText, setW, call, gainOptions, syncGain, upt, renderTake } from './radio.js';
 import { TowerLayer } from './cell-towers.js';
 import { BandChart, carrierBw, arfcn } from './cell-bands.js';
 import { RADIOS, BANDS, BAND_ORDER, bandNum, bandName, ratLabel, rbMHz, opKey, opLabel, mncsOf, fmtDist, fmtDate } from './cell-ops.js';
@@ -566,9 +566,7 @@ export class Cell {
       setW(this.t.pbar, pct / 100);
       setText(this.t.pct, pct + '%');
     }
-    const take = run ? '' : this.o.takeover?.() || '';
-    this.t.take.hidden = !take;
-    if (take) setText(this.t.take.querySelector('span'), take);
+    renderTake(this.t.take, run ? '' : this.o.takeover?.() || '');
     const bw = mon ? carrierBw(mon) / 2 : 2.5e6;
     if (this.spec.bw !== bw) { this.spec.bw = bw; this.spec.dirty = true; }
     const cfgGain = this.o.getConfig()?.cell?.gain;

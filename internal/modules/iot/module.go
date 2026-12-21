@@ -35,14 +35,11 @@ type Module struct {
 	keys    atomic.Pointer[map[string][]byte]
 	badKeys atomic.Int32
 
+	life core.Lifecycle
+
 	mu      sync.Mutex
 	parent  context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	state   core.State
-	detail  string
 	srcName string
-	runDev  string // normalized device spec held while running
 	devIdx  int
 	plan    Plan
 	since   time.Time
@@ -50,7 +47,7 @@ type Module struct {
 }
 
 func New(cfg *config.Store) *Module {
-	m := &Module{cfg: cfg, state: core.StateStopped, devIdx: -1}
+	m := &Module{cfg: cfg, devIdx: -1}
 	m.Tracker = NewTracker(m.keyFor)
 	m.loadKeys(cfg.Get().IoT.MeterKeys)
 	cfg.OnChange(func(c config.Config) { m.loadKeys(c.IoT.MeterKeys) })
@@ -96,15 +93,8 @@ func (m *Module) keyFor(id string) []byte {
 }
 
 func (m *Module) Info() core.Info {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	info := core.Info{ID: "iot", Name: "IoT", Order: 6, State: m.state, Detail: m.detail, UsesSDR: m.usesSDR()}
-	if m.cancel != nil && m.runDev != "" {
-		info.UsesSDR, info.Device = true, m.runDev
-	} else if info.UsesSDR {
-		info.Device = sdr.Normalize(string(m.cfg.Get().IoT.Device))
-	}
-	return info
+	base := core.Info{ID: "iot", Name: "IoT", Order: 6, UsesSDR: m.usesSDR()}
+	return m.life.Info(base, sdr.Normalize(string(m.cfg.Get().IoT.Device)))
 }
 
 func (m *Module) usesSDR() bool {
@@ -161,28 +151,25 @@ func (m *Module) source(rx *RxInfo) (Source, string, int, error) {
 
 func (m *Module) Start(parent context.Context) error {
 	m.mu.Lock()
-	if m.cancel != nil {
+	if m.life.Running() {
 		m.mu.Unlock()
 		return nil
 	}
 	m.rx.reset()
 	src, name, idx, err := m.source(&m.rx)
 	if err != nil {
-		m.state, m.detail = core.StateError, err.Error()
+		m.life.Fail(err)
 		m.mu.Unlock()
 		return err
 	}
-	ctx, cancel := context.WithCancel(parent)
-	m.parent = parent
-	m.cancel, m.done = cancel, make(chan struct{})
-	m.state, m.detail, m.srcName = core.StateRunning, "starting", name
+	runDev := ""
+	if name == "rtl433" {
+		runDev = sdr.Normalize(string(m.cfg.Get().IoT.Device))
+	}
+	ctx, done := m.life.Begin(parent, runDev)
+	m.parent, m.srcName = parent, name
 	m.devIdx, m.since = idx, time.Now()
 	m.plan = ResolvePlan(m.cfg.Get().IoT)
-	m.runDev = ""
-	if name == "rtl433" {
-		m.runDev = sdr.Normalize(string(m.cfg.Get().IoT.Device))
-	}
-	done := m.done
 	m.mu.Unlock()
 	m.Tracker.ResetSession()
 
@@ -195,23 +182,18 @@ func (m *Module) Start(parent context.Context) error {
 	}
 	status := func(s string) {
 		log.Printf("iot: %s", s)
-		m.mu.Lock()
-		m.detail = s
-		m.mu.Unlock()
+		m.life.SetDetail(s)
 	}
 	go m.housekeeping(ctx)
 	go func() {
 		defer close(done)
 		err := src.Run(ctx, sink, status)
-		m.mu.Lock()
 		if err != nil && ctx.Err() == nil {
-			m.state, m.detail = core.StateError, err.Error()
 			log.Printf("iot: %v", err)
 		} else {
-			m.state, m.detail = core.StateStopped, ""
+			err = nil
 		}
-		m.cancel = nil
-		m.mu.Unlock()
+		m.life.End(err)
 		if err := m.Tracker.Save(m.devicesPath(), false); err != nil {
 			log.Printf("iot: save: %v", err)
 		}
@@ -220,17 +202,7 @@ func (m *Module) Start(parent context.Context) error {
 }
 
 func (m *Module) Stop() error {
-	m.mu.Lock()
-	cancel, done := m.cancel, m.done
-	m.mu.Unlock()
-	if cancel == nil {
-		return nil
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-	}
+	m.life.Stop(5 * time.Second)
 	return nil
 }
 
@@ -286,7 +258,7 @@ func (m *Module) snapshot() snapshot {
 	info := m.Info()
 	c := m.cfg.Get().IoT
 	m.mu.Lock()
-	running := m.cancel != nil
+	running := m.life.Running()
 	plan := m.plan
 	src, idx, since := m.srcName, m.devIdx, m.since
 	m.mu.Unlock()
@@ -451,7 +423,7 @@ func (m *Module) Mount(mux *http.ServeMux, p string) {
 			return
 		}
 		m.mu.Lock()
-		restart := m.cancel != nil && m.srcName == "rtl433"
+		restart := m.life.Running() && m.srcName == "rtl433"
 		parent := m.parent
 		m.mu.Unlock()
 		if restart {

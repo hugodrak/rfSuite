@@ -8,7 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"io"
 	"log"
 	"math"
@@ -50,23 +50,19 @@ type ScanInfo struct {
 
 type Module struct {
 	cfg      *config.Store
-	hub      *audioHub
-	spec     *spectrum
+	hub      *dsp.AudioHub
+	spec     *dsp.Spectrum
 	stations *stationList
+
+	life core.Lifecycle
 
 	mu      sync.Mutex
 	runCtx  context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	state   core.State
-	detail  string
-	warn    string
-	runDev  string
 	srcName string
 	started time.Time
 
 	// radio, valid while a session is open
-	tun       tuner
+	tun       sdr.Tuner
 	tunerName string
 	devIdx    *int
 	freq      int64
@@ -97,8 +93,8 @@ type Module struct {
 
 func New(cfg *config.Store) *Module {
 	c := cfg.Get()
-	m := &Module{cfg: cfg, hub: newAudioHub(), spec: newSpectrum(), stations: loadStations(c.DataDir),
-		state: core.StateStopped, rds: newRDSState()}
+	m := &Module{cfg: cfg, hub: dsp.NewAudioHub(AudioRate), spec: dsp.NewSpectrum(specN, specRateHz, specFrames, SpecDBMin, SpecDBMax), stations: loadStations(c.DataDir),
+		rds: newRDSState()}
 	m.freq = initialFreq(c.FM)
 	m.stereoOn, m.tauUS, m.gainSet = c.FM.Stereo, c.FM.DeemphasisUS, normGain(c.FM.Gain)
 	cfg.OnChange(m.configChanged)
@@ -120,19 +116,7 @@ func initialFreq(c config.FM) int64 {
 	return 99_300_000
 }
 
-func normGain(g string) string {
-	g = strings.ToLower(strings.TrimSpace(g))
-	switch g {
-	case "", "auto", "agc":
-		return "auto"
-	case "max":
-		return "max"
-	}
-	if v, err := strconv.ParseFloat(strings.TrimSuffix(g, "db"), 64); err == nil {
-		return strconv.FormatFloat(math.Max(0, math.Min(60, v)), 'f', -1, 64)
-	}
-	return "auto"
-}
+func normGain(g string) string { s, _ := sdr.NormGain(g); return s }
 
 // configChanged applies live settings (stereo, de-emphasis, gain).
 // Source/device/ppm/bias-tee changes restart the module (server).
@@ -156,107 +140,58 @@ func (m *Module) source() string {
 }
 
 func (m *Module) Info() core.Info {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	info := core.Info{ID: "fm", Name: "FM", Order: 3, State: m.state, Detail: m.detail, UsesSDR: m.source() != "sim"}
-	if m.warn != "" && m.state == core.StateRunning {
-		info.Detail = m.warn
-	}
-	if m.cancel != nil && m.runDev != "" {
-		info.UsesSDR, info.Device = true, m.runDev
-	} else if info.UsesSDR {
-		info.Device = sdr.Normalize(string(m.cfg.Get().FM.Device))
-	}
-	return info
+	base := core.Info{ID: "fm", Name: "FM", Order: 3, UsesSDR: m.source() != "sim"}
+	return m.life.Info(base, sdr.Normalize(string(m.cfg.Get().FM.Device)))
 }
 
 func (m *Module) Start(parent context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cancel != nil {
+	if m.life.Running() {
 		return nil
 	}
 	c := m.cfg.Get().FM
 	src := m.source()
-	m.devIdx, m.runDev = nil, ""
+	m.devIdx = nil
+	runDev := ""
 	if src == "rtltcp" {
 		idx, err := sdr.Resolve(string(c.Device))
 		if err != nil {
-			m.state, m.detail = core.StateError, err.Error()
+			m.life.Fail(err)
 			return err
 		}
-		m.devIdx, m.runDev = &idx, sdr.Normalize(string(c.Device))
+		m.devIdx, runDev = &idx, sdr.Normalize(string(c.Device))
 	}
-	ctx, cancel := context.WithCancel(parent)
-	m.runCtx, m.cancel, m.done = ctx, cancel, make(chan struct{})
-	m.state, m.detail, m.warn, m.srcName = core.StateRunning, "starting", "", src
+	ctx, done := m.life.Begin(parent, runDev)
+	m.runCtx, m.srcName = ctx, src
 	m.started = time.Now()
 	m.freq = initialFreq(c)
 	m.stereoOn, m.tauUS, m.gainSet, m.ppm = c.Stereo, c.DeemphasisUS, normGain(c.Gain), c.PPM
 	m.scan = ScanInfo{}
-	go m.run(ctx, m.done, c)
+	go m.run(ctx, done, c)
 	return nil
 }
 
 func (m *Module) Stop() error {
-	m.mu.Lock()
-	cancel, done := m.cancel, m.done
-	m.mu.Unlock()
-	if cancel == nil {
-		return nil
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-	}
+	m.life.Stop(5 * time.Second)
 	return nil
-}
-
-func (m *Module) setDetail(s string) {
-	m.mu.Lock()
-	m.detail = s
-	m.mu.Unlock()
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
 }
 
 func (m *Module) run(ctx context.Context, done chan struct{}, c config.FM) {
 	defer close(done)
-	for ctx.Err() == nil {
-		err := m.session(ctx, c)
-		if ctx.Err() != nil {
-			break
-		}
-		msg := "source stopped"
-		if err != nil {
-			msg = err.Error()
-		}
-		log.Printf("fm: %s - restarting", msg)
-		m.setDetail("error: " + msg + " - restarting")
-		sleepCtx(ctx, 3*time.Second)
-	}
+	m.life.Supervise(ctx, "fm", 3*time.Second, func(ctx context.Context) error { return m.session(ctx, c) })
 	if c.BiasTee && m.devIdx != nil && c.Source != "sim" {
-		bctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := sdr.DisableBiasTee(bctx, *m.devIdx); err != nil {
-			log.Printf("fm: bias-tee off failed: %v", err)
-		}
-		cancel()
+		sdr.BiasTeeOff("fm", *m.devIdx)
 	}
 	m.mu.Lock()
-	m.state, m.detail, m.warn = core.StateStopped, "", ""
-	m.cancel, m.tun = nil, nil
+	m.tun = nil
 	if m.scanCancel != nil {
 		m.scanCancel()
 	}
 	m.scan.Running = false
 	m.stats = DemodStats{}
 	m.mu.Unlock()
+	m.life.End(nil)
 }
 
 // session opens the tuner and runs the demodulator until an error.
@@ -269,7 +204,7 @@ func (m *Module) session(ctx context.Context, c config.FM) error {
 	center := m.freq - TuneOffset
 	m.mu.Unlock()
 	logf := func(s string) { log.Printf("fm: rtl_tcp: %s", s) }
-	tun, err := openTuner(ctx, m.srcName, idx, IQRate, center, c.PPM, c.BiasTee, logf)
+	tun, err := openTuner(ctx, m.srcName, idx, center, c.PPM, c.BiasTee, logf)
 	if err != nil {
 		return err
 	}
@@ -279,7 +214,7 @@ func (m *Module) session(ctx context.Context, c config.FM) error {
 	m.tun, m.tunerName, m.gains = tun, tun.TunerName(), tun.Gains()
 	m.center, m.rate, m.curCenter, m.curRate = center, IQRate, center, IQRate
 	m.skip, m.gen = 0, m.gen+1
-	m.gainIdx = nearestGain(m.gains, autoStartTenths)
+	m.gainIdx = sdr.NearestGain(m.gains, autoStartTenths)
 	m.applyGainLocked(false)
 	m.rds = d.RDS
 	if m.freq-TuneOffset != center { // tuned while the tuner was opening
@@ -295,8 +230,8 @@ func (m *Module) session(ctx context.Context, c config.FM) error {
 	} else if m.tunerName != "" {
 		desc += " " + m.tunerName
 	}
-	m.detail = desc + " running"
 	m.mu.Unlock()
+	m.life.SetDetail(desc + " running")
 	log.Printf("fm: %s, %.1f MHz", desc, float64(center+TuneOffset)/1e6)
 	defer func() {
 		m.mu.Lock()
@@ -307,33 +242,24 @@ func (m *Module) session(ctx context.Context, c config.FM) error {
 		m.mu.Unlock()
 	}()
 
-	buf := make([]byte, 64<<10)
-	have := 0
-	stuckChecked := false
-	var pllSeen, pllBase int64
-	sessStart := time.Now()
+	iq := sdr.NewIQStream(tun, "fm", 64<<10)
+	iq.Warn = m.life.SetWarn
+	iq.OnRedial = func() {
+		m.life.SetDetail("rtl_tcp reconnected")
+		m.mu.Lock()
+		m.applyGainLocked(false)
+		m.mu.Unlock()
+	}
 	lastAuto := time.Now()
 	quiet := 0
 	for ctx.Err() == nil {
-		n, err := tun.Read(buf[have:])
+		data, err := iq.Next(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if tc, ok := tun.(*tcpTuner); ok && !tc.c.Exited() {
-				if rerr := tc.c.Redial(ctx); rerr == nil {
-					m.setDetail("rtl_tcp reconnected")
-					m.mu.Lock()
-					m.applyGainLocked(false)
-					m.mu.Unlock()
-					continue
-				}
-			}
 			return err
 		}
-		n += have
-		even := n &^ 1
-		data := buf[:even]
 
 		m.mu.Lock()
 		if m.skip > 0 {
@@ -359,14 +285,7 @@ func (m *Module) session(ctx context.Context, c config.FM) error {
 		m.mu.Unlock()
 
 		if len(data) > 0 {
-			if !stuckChecked && len(data) >= 4*stuckPeriod+2 {
-				stuckChecked = true
-				if isStuckPattern(data) {
-					m.setWarn("warning: dongle returns a repeating 3760-byte pattern (tuner PLL not locked?) - replug it")
-					log.Printf("fm: IQ stream repeats every %d bytes (stuck dongle)", stuckPeriod)
-				}
-			}
-			m.spec.feed(data, curCenter, curRate)
+			m.spec.Feed(data, curCenter, curRate)
 			if !sweeping && curRate == IQRate {
 				if curGen != gen {
 					d.Reset()
@@ -377,34 +296,15 @@ func (m *Module) session(ctx context.Context, c config.FM) error {
 					tau = newTau
 				}
 				d.SetStereo(stereo)
-				wantAudio := m.hub.active() && !muted
+				wantAudio := m.hub.Active() && !muted
 				pcm := d.Process(data, wantAudio)
 				if wantAudio {
-					m.hub.publish(pcm)
+					m.hub.Publish(pcm)
 				}
 				st := d.Stats()
 				m.mu.Lock()
 				m.stats = st
 				m.mu.Unlock()
-			}
-		}
-		// keep the odd byte for the next read
-		if n > even {
-			buf[0] = buf[even]
-			have = 1
-		} else {
-			have = 0
-		}
-
-		if tc, ok := tun.(*tcpTuner); ok {
-			// librtlsdr prints one "PLL not locked" while opening the
-			// device (benign); only later ones indicate trouble
-			if time.Since(sessStart) < 3*time.Second {
-				pllSeen = tc.c.PLLErrors()
-				pllBase = pllSeen
-			} else if p := tc.c.PLLErrors(); p > pllSeen {
-				pllSeen = p
-				m.setWarn(fmt.Sprintf("warning: tuner reports PLL not locked (%d times) - check the dongle", p-pllBase))
 			}
 		}
 		if time.Since(lastAuto) >= time.Second {
@@ -413,12 +313,6 @@ func (m *Module) session(ctx context.Context, c config.FM) error {
 		}
 	}
 	return nil
-}
-
-func (m *Module) setWarn(s string) {
-	m.mu.Lock()
-	m.warn = s
-	m.mu.Unlock()
 }
 
 // autoRange steps the gain down while clipping and slowly back up while
@@ -451,44 +345,14 @@ func (m *Module) autoRange(quiet int) int {
 	return 0
 }
 
-func nearestGain(gains []int, tenths int) int {
-	best := 0
-	for i, g := range gains {
-		if abs(g-tenths) < abs(gains[best]-tenths) {
-			best = i
-		}
-	}
-	return best
-}
-
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
-}
-
-// currentGainTenths resolves the gain setting to a tuner step.
+// currentGainTenthsLocked resolves the gain setting to a tuner step.
 func (m *Module) currentGainTenthsLocked() (int, bool) {
-	if len(m.gains) == 0 {
-		return 0, false
-	}
-	switch m.gainSet {
-	case "auto":
-		return m.gains[min(m.gainIdx, len(m.gains)-1)], true
-	case "max":
-		return m.gains[len(m.gains)-1], true
-	}
-	v, err := strconv.ParseFloat(m.gainSet, 64)
-	if err != nil {
-		return 0, false
-	}
-	return m.gains[nearestGain(m.gains, int(math.Round(v*10)))], true
+	return sdr.GainTenths(m.gainSet, m.gains, m.gainIdx)
 }
 
 func (m *Module) applyGainLocked(reset bool) {
 	if reset && m.gainSet == "auto" && len(m.gains) > 0 {
-		m.gainIdx = nearestGain(m.gains, autoStartTenths)
+		m.gainIdx = sdr.NearestGain(m.gains, autoStartTenths)
 	}
 	if m.tun == nil {
 		return
@@ -516,7 +380,7 @@ func (m *Module) retuneLocked(center int64, rate int) error {
 		return err
 	}
 	m.center, m.rate = center, rate
-	m.skip = m.tun.StaleBytes(rate)
+	m.skip = m.tun.StaleBytes()
 	if rateChange { // the resampler reconfigures: drop more
 		m.skip *= 2
 	}
@@ -592,7 +456,7 @@ func (m *Module) capture(ctx context.Context, center int64, rate, n int) ([]byte
 func (m *Module) startScan(mode string, dir int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cancel == nil || m.tun == nil {
+	if !m.life.Running() || m.tun == nil {
 		return errors.New("fm receiver is not running")
 	}
 	if m.scan.Running {
@@ -637,7 +501,7 @@ func (m *Module) setScan(fn func(s *ScanInfo)) {
 const scanCaptureBytes = 2 * ScanRate * 40 / 1000 // 40 ms per window
 
 // sweepWindow captures and measures one sweep window.
-func (m *Module) sweepWindow(ctx context.Context, c int64, f *fft, win, re, im []float32) ([]scanPoint, []float64, error) {
+func (m *Module) sweepWindow(ctx context.Context, c int64, f *dsp.FFT, win, re, im []float32) ([]scanPoint, []float64, error) {
 	iq, err := m.capture(ctx, c, ScanRate, scanCaptureBytes)
 	if err != nil {
 		return nil, nil, err
@@ -654,7 +518,7 @@ func (m *Module) scanRun(ctx context.Context) {
 	t0 := time.Now()
 	defer m.endScan(ctx, prev, true)
 
-	f, win := newFFT(scanFFTN), hann(scanFFTN)
+	f, win := dsp.NewFFT(scanFFTN), dsp.Hann(scanFFTN)
 	re, im := make([]float32, scanFFTN), make([]float32, scanFFTN)
 	centers := sweepCenters()
 	var pts []scanPoint
@@ -675,7 +539,7 @@ func (m *Module) scanRun(ctx context.Context) {
 	}
 	noise := noiseFloorChan(bins, ScanRate)
 	peaks := findPeaks(pts, noise, scanThreshD)
-	log.Printf("fm: sweep %d windows in %v: noise %.1f dBFS/160kHz, %d carriers", len(centers), time.Since(t0).Round(time.Millisecond), db10(noise), len(peaks))
+	log.Printf("fm: sweep %d windows in %v: noise %.1f dBFS/160kHz, %d carriers", len(centers), time.Since(t0).Round(time.Millisecond), dsp.DB10(noise), len(peaks))
 	m.mu.Lock()
 	m.sweeping = false
 	m.mu.Unlock()
@@ -688,7 +552,7 @@ func (m *Module) scanRun(ctx context.Context) {
 		fq := p.FreqHz
 		m.setScan(func(s *ScanInfo) { s.FreqHz = &fq })
 		_ = m.tune(fq, false)
-		st, ok := m.dwell(ctx, fq, p.DB()-db10(noise))
+		st, ok := m.dwell(ctx, fq, p.DB()-dsp.DB10(noise))
 		if !ok {
 			return
 		}
@@ -727,7 +591,7 @@ func (m *Module) dwell(ctx context.Context, f int64, snrSweep float64) (Station,
 				st.PTYText = ""
 			}
 			if stats.Valid {
-				st.RSSIDBFS = round1p(db10(stats.ChanPow))
+				st.RSSIDBFS = round1p(dsp.DB10(stats.ChanPow))
 			}
 			st.SNRDB = round1p(snrSweep)
 			return st, true
@@ -768,7 +632,7 @@ func (m *Module) seekRun(ctx context.Context, dir int) {
 			m.endScan(ctx, cur, true)
 		}
 	}()
-	f, win := newFFT(scanFFTN), hann(scanFFTN)
+	f, win := dsp.NewFFT(scanFFTN), dsp.Hann(scanFFTN)
 	re, im := make([]float32, scanFFTN), make([]float32, scanFFTN)
 	span := int64(BandMaxHz - BandMinHz + gridHz)
 	dist := func(fq int64) int64 { return ((fq-cur)*int64(dir)%span + span) % span }
@@ -881,9 +745,9 @@ func (m *Module) snapshot() State {
 	s := State{Now: time.Now().UnixMilli(), State: info.State, Detail: info.Detail, FreqHz: m.freq,
 		StereoEnabled: m.stereoOn, Scan: m.scan, Gain: m.gainSet, Muted: m.muted}
 	s.RDS = m.rds.info()
-	running := m.cancel != nil && m.tun != nil
+	running := m.life.Running() && m.tun != nil
 	ri := ReceiverInfo{Source: m.source(), AudioListeners: m.hub.Listeners(), AudioDropped: m.hub.Dropped()}
-	if m.cancel != nil {
+	if m.life.Running() {
 		ri.Source = m.srcName
 		ri.UptimeS = math.Round(time.Since(m.started).Seconds()*10) / 10
 	}
@@ -898,9 +762,9 @@ func (m *Module) snapshot() State {
 	}
 	st := m.stats
 	if running && st.Valid {
-		rssi := db10(st.ChanPow)
+		rssi := dsp.DB10(st.ChanPow)
 		s.RSSIDBFS, ri.SignalDBFS = round1p(rssi), round1p(rssi)
-		ri.IQDBFS = round1p(db10(st.WidePow))
+		ri.IQDBFS = round1p(dsp.DB10(st.WidePow))
 		s.ClipPct = round1p(st.ClipFrac * 100)
 		if st.ClipFrac > 0 && st.ClipFrac < 0.001 {
 			v := math.Round(st.ClipFrac*1e5) / 1e3
@@ -913,12 +777,12 @@ func (m *Module) snapshot() State {
 		s.PilotSNRDB = round1p(st.PilotSNR)
 		s.StereoBlend = round1p(st.Blend)
 		if !m.sweeping {
-			if perBin, binHz, ok := m.spec.noiseFloor(); ok {
+			if perBin, binHz, ok := m.spec.NoiseFloor(); ok {
 				m.noiseChan = perBin / 1.5 * (2 * 118_000 / binHz)
 			}
 		}
 		if m.noiseChan > 0 {
-			nf := db10(m.noiseChan)
+			nf := dsp.DB10(m.noiseChan)
 			ri.NoiseDBFS = round1p(nf)
 			s.SNRDB = round1p(rssi - nf)
 		}
@@ -948,10 +812,10 @@ func (m *Module) Mount(mux *http.ServeMux, p string) {
 		core.ServeSSE(w, r, iv, func() any { return m.snapshot() })
 	})
 	mux.HandleFunc("GET "+p+"spectrum", func(w http.ResponseWriter, r *http.Request) {
-		core.ServeSSE(w, r, time.Second/specRateHz, func() any { return m.spec.frame() })
+		core.ServeSSE(w, r, time.Second/specRateHz, func() any { return m.spec.Frame() })
 	})
 	mux.HandleFunc("GET "+p+"audio", func(w http.ResponseWriter, r *http.Request) {
-		m.hub.serve(w, r, nil)
+		m.hub.Serve(w, r, nil)
 	})
 	mux.HandleFunc("GET "+p+"stations", func(w http.ResponseWriter, r *http.Request) {
 		core.WriteJSON(w, m.stations.get())
@@ -992,8 +856,8 @@ func (m *Module) Mount(mux *http.ServeMux, p string) {
 			return
 		}
 		raw := strings.Trim(string(req.Gain), "\" ")
-		g := normGain(raw)
-		if g == "auto" && !strings.EqualFold(raw, "auto") && raw != "" && !strings.EqualFold(raw, "agc") {
+		g, ok := sdr.NormGain(raw)
+		if !ok {
 			http.Error(w, "bad gain "+raw, http.StatusBadRequest)
 			return
 		}

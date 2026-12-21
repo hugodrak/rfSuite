@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/hugodrak/rfSuite/internal/sdr"
 	"log"
 	"math"
 	"sort"
@@ -63,7 +64,7 @@ func (m *Module) controller(ctx context.Context) {
 			err := m.runScan(ctx, gen, ls, ns)
 			if err != nil && !errors.Is(err, errCanceled) && ctx.Err() == nil {
 				log.Printf("cell: scan: %v", err)
-				m.setWarn("scan: " + err.Error())
+				m.life.SetWarn("scan: " + err.Error())
 			}
 			m.mu.Lock()
 			if m.gen == gen { // finished (not replaced by another command)
@@ -77,7 +78,7 @@ func (m *Module) controller(ctx context.Context) {
 			cycle++
 			if err := m.monitorStep(ctx, gen, ls, ns, cycle%monitorMIB == 1); err != nil && !errors.Is(err, errCanceled) && ctx.Err() == nil {
 				log.Printf("cell: monitor: %v", err)
-				sleepCtx(ctx, time.Second)
+				sdr.SleepCtx(ctx, time.Second)
 			}
 			if d := rate - time.Since(t0); d > 0 {
 				select {

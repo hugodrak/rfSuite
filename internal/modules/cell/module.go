@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -97,13 +96,9 @@ type Module struct {
 	slog *sightLog
 	DB   *ocid.DB
 
+	life core.Lifecycle
+
 	mu      sync.Mutex
-	cancel  context.CancelFunc
-	done    chan struct{}
-	state   core.State
-	detail  string
-	warn    string
-	runDev  string
 	srcName string
 	devIdx  *int
 	started time.Time
@@ -114,7 +109,7 @@ type Module struct {
 	bands   []string
 
 	// radio (valid while a session is open)
-	tun       tuner
+	tun       sdr.Tuner
 	sim       *Sim
 	tunerName string
 	gains     []int
@@ -146,7 +141,7 @@ type Module struct {
 func New(cfg *config.Store) *Module {
 	c := cfg.Get()
 	m := &Module{cfg: cfg, spec: dsp.NewSpectrum(specN, specRateHz, specFrames, SpecDBMin, SpecDBMax),
-		slog: newSightLog(c.DataDir), state: core.StateStopped, mode: "idle",
+		slog: newSightLog(c.DataDir), mode: "idle",
 		reqCh: make(chan *capReq), wake: make(chan struct{}, 1),
 		carriers: map[string]*carrier{}, cells: map[string]*cellState{}, bandscans: map[string]*BandScan{}}
 	m.DB = ocid.New(c.DataDir, func() bool { return m.cfg.Get().Cell.Source == "sim" },
@@ -164,20 +159,6 @@ func New(cfg *config.Store) *Module {
 }
 
 // ---- settings ----
-
-func normGain(g string) (string, bool) {
-	g = strings.ToLower(strings.TrimSpace(g))
-	switch g {
-	case "", "auto", "agc":
-		return "auto", true
-	case "max":
-		return "max", true
-	}
-	if v, err := strconv.ParseFloat(strings.TrimSuffix(g, "db"), 64); err == nil && !math.IsNaN(v) {
-		return strconv.FormatFloat(math.Max(0, math.Min(60, v)), 'f', -1, 64), true
-	}
-	return "auto", false
-}
 
 // normBands validates a band list ("b20" → "B20"), keeping the order.
 func normBands(in []string) ([]string, error) {
@@ -200,7 +181,7 @@ func normBands(in []string) ([]string, error) {
 }
 
 func (m *Module) loadSettings(c config.Cell) {
-	m.gainSet, _ = normGain(c.Gain)
+	m.gainSet, _ = sdr.NormGain(c.Gain)
 	m.ppm = c.PPM
 	if b, err := normBands(c.Bands); err == nil && len(b) > 0 {
 		m.bands = b
@@ -213,7 +194,7 @@ func (m *Module) configChanged(c config.Config) {
 	cc := c.Cell
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if g, _ := normGain(cc.Gain); g != m.gainSet {
+	if g, _ := sdr.NormGain(cc.Gain); g != m.gainSet {
 		m.gainSet = g
 		m.applyGainLocked(true)
 	}
@@ -240,109 +221,63 @@ func (m *Module) source() string {
 // ---- lifecycle ----
 
 func (m *Module) Info() core.Info {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	info := core.Info{ID: "cell", Name: "CELL", Order: 7, State: m.state, Detail: m.detail, UsesSDR: m.source() != "sim"}
-	if m.warn != "" && m.state == core.StateRunning {
-		info.Detail = m.warn
-	}
-	if m.cancel != nil && m.runDev != "" {
-		info.UsesSDR, info.Device = true, m.runDev
-	} else if info.UsesSDR {
-		info.Device = sdr.Normalize(string(m.cfg.Get().Cell.Device))
-	}
-	return info
+	base := core.Info{ID: "cell", Name: "CELL", Order: 7, UsesSDR: m.source() != "sim"}
+	return m.life.Info(base, sdr.Normalize(string(m.cfg.Get().Cell.Device)))
 }
 
 func (m *Module) Start(parent context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cancel != nil {
+	if m.life.Running() {
 		return nil
 	}
 	cfg := m.cfg.Get()
 	c := cfg.Cell
 	src := m.source()
-	m.devIdx, m.runDev = nil, ""
+	m.devIdx = nil
+	runDev := ""
 	if src == "rtltcp" {
 		idx, err := sdr.Resolve(string(c.Device))
 		if err != nil {
-			m.state, m.detail = core.StateError, err.Error()
+			m.life.Fail(err)
 			return err
 		}
-		m.devIdx, m.runDev = &idx, sdr.Normalize(string(c.Device))
+		m.devIdx, runDev = &idx, sdr.Normalize(string(c.Device))
 	}
-	ctx, cancel := context.WithCancel(parent)
-	m.cancel, m.done = cancel, make(chan struct{})
-	m.state, m.detail, m.warn, m.srcName = core.StateRunning, "starting", "", src
+	ctx, done := m.life.Begin(parent, runDev)
+	m.srcName = src
 	m.started = time.Now()
 	m.loadSettings(c)
 	m.mode, m.monitorID = "idle", nil
 	m.gen++
 	m.clearScanLocked()
-	go m.run(ctx, m.done, c)
+	go m.run(ctx, done, c)
 	return nil
 }
 
 func (m *Module) Stop() error {
-	m.mu.Lock()
-	cancel, done := m.cancel, m.done
-	m.mu.Unlock()
-	if cancel == nil {
-		return nil
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-	}
+	m.life.Stop(5 * time.Second)
 	return nil
-}
-
-func (m *Module) setDetail(s string) { m.mu.Lock(); m.detail = s; m.mu.Unlock() }
-func (m *Module) setWarn(s string)   { m.mu.Lock(); m.warn = s; m.mu.Unlock() }
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
 }
 
 func (m *Module) run(ctx context.Context, done chan struct{}, c config.Cell) {
 	defer close(done)
 	ctl := make(chan struct{})
 	go func() { defer close(ctl); m.controller(ctx) }()
-	for ctx.Err() == nil {
-		err := m.session(ctx, c)
-		if ctx.Err() != nil {
-			break
-		}
-		msg := "source stopped"
-		if err != nil {
-			msg = err.Error()
-		}
-		log.Printf("cell: %s - restarting", msg)
-		m.setDetail("error: " + msg + " - restarting")
-		sleepCtx(ctx, 3*time.Second)
-	}
+	m.life.Supervise(ctx, "cell", 3*time.Second, func(ctx context.Context) error { return m.session(ctx, c) })
 	<-ctl
 	if c.BiasTee && m.devIdx != nil && c.Source != "sim" {
-		bctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := sdr.DisableBiasTee(bctx, *m.devIdx); err != nil {
-			log.Printf("cell: bias-tee off failed: %v", err)
-		}
-		cancel()
+		sdr.BiasTeeOff("cell", *m.devIdx)
 	}
 	m.slog.flush()
 	m.mu.Lock()
-	m.state, m.detail, m.warn = core.StateStopped, "", ""
-	m.cancel, m.tun, m.sim = nil, nil, nil
+	m.tun, m.sim = nil, nil
 	m.statsOK = false
 	m.mode, m.monitorID = "idle", nil
 	m.gen++
 	m.clearScanLocked()
 	m.mu.Unlock()
+	m.life.End(nil)
 }
 
 // session opens the tuner and streams until an error. It serves capture
@@ -368,7 +303,7 @@ func (m *Module) session(ctx context.Context, c config.Cell) error {
 	m.mu.Lock()
 	m.tun, m.sim, m.tunerName, m.gains = tun, sim, tun.TunerName(), tun.Gains()
 	m.center, m.curCenter, m.skip = center, center, 0
-	m.gainIdx = nearestGain(m.gains, autoStartTenths)
+	m.gainIdx = sdr.NearestGain(m.gains, autoStartTenths)
 	m.applyGainLocked(false)
 	desc := "rtl_tcp"
 	if m.srcName == "sim" {
@@ -376,8 +311,8 @@ func (m *Module) session(ctx context.Context, c config.Cell) error {
 	} else if m.tunerName != "" {
 		desc += " " + m.tunerName
 	}
-	m.detail = desc + " running"
 	m.mu.Unlock()
+	m.life.SetDetail(desc + " running")
 	log.Printf("cell: %s at %.2f MS/s", desc, float64(SampleRate)/1e6)
 
 	var cur *capReq
@@ -389,11 +324,14 @@ func (m *Module) session(ctx context.Context, c config.Cell) error {
 		m.tun, m.sim = nil, nil
 		m.mu.Unlock()
 	}()
-	buf := make([]byte, 64<<10)
-	have := 0
-	stuckChecked := false
-	sessStart := time.Now()
-	var pllSeen, pllBase int64
+	iq := sdr.NewIQStream(tun, "cell", 64<<10)
+	iq.Warn = m.life.SetWarn
+	iq.OnRedial = func() {
+		m.life.SetDetail("rtl_tcp reconnected")
+		m.mu.Lock()
+		m.applyGainLocked(false)
+		m.mu.Unlock()
+	}
 	lastStat := time.Time{}
 	for ctx.Err() == nil {
 		if cur == nil {
@@ -414,25 +352,13 @@ func (m *Module) session(ctx context.Context, c config.Cell) error {
 			default:
 			}
 		}
-		n, err := tun.Read(buf[have:])
+		data, err := iq.Next(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if tc, ok := tun.(*tcpTuner); ok && !tc.c.Exited() {
-				if rerr := tc.c.Redial(ctx); rerr == nil {
-					m.setDetail("rtl_tcp reconnected")
-					m.mu.Lock()
-					m.applyGainLocked(false)
-					m.mu.Unlock()
-					continue
-				}
-			}
 			return err
 		}
-		n += have
-		even := n &^ 1
-		data := buf[:even]
 		m.mu.Lock()
 		if m.skip > 0 {
 			k := min(m.skip, len(data))
@@ -446,13 +372,6 @@ func (m *Module) session(ctx context.Context, c config.Cell) error {
 		settled := m.skip == 0
 		m.mu.Unlock()
 		if settled && len(data) > 0 {
-			if !stuckChecked && len(data) >= 4*stuckPeriod+2 {
-				stuckChecked = true
-				if isStuckPattern(data) {
-					m.setWarn("warning: dongle returns a repeating 3760-byte pattern (tuner PLL not locked?) - replug it")
-					log.Printf("cell: IQ stream repeats every %d bytes (stuck dongle)", stuckPeriod)
-				}
-			}
 			m.spec.Feed(data, curCenter, SampleRate)
 			if time.Since(lastStat) > 250*time.Millisecond {
 				lastStat = time.Now()
@@ -468,22 +387,6 @@ func (m *Module) session(ctx context.Context, c config.Cell) error {
 					cur.done <- nil
 					cur = nil
 				}
-			}
-		}
-		if n > even {
-			buf[0] = buf[even]
-			have = 1
-		} else {
-			have = 0
-		}
-		if tc, ok := tun.(*tcpTuner); ok {
-			// one "PLL not locked" while opening is benign
-			if time.Since(sessStart) < 3*time.Second {
-				pllSeen = tc.c.PLLErrors()
-				pllBase = pllSeen
-			} else if p := tc.c.PLLErrors(); p > pllSeen {
-				pllSeen = p
-				m.setWarn(fmt.Sprintf("warning: tuner reports PLL not locked (%d times) - check the dongle", p-pllBase))
 			}
 		}
 	}
@@ -585,36 +488,14 @@ func (m *Module) autoStep(clip, powDB float64) bool {
 	return true
 }
 
-func nearestGain(gains []int, tenths int) int {
-	best := 0
-	for i, g := range gains {
-		if absInt(g-tenths) < absInt(gains[best]-tenths) {
-			best = i
-		}
-	}
-	return best
-}
-
+// currentGainTenthsLocked resolves the gain setting to a tuner step.
 func (m *Module) currentGainTenthsLocked() (int, bool) {
-	if len(m.gains) == 0 {
-		return 0, false
-	}
-	switch m.gainSet {
-	case "auto":
-		return m.gains[min(m.gainIdx, len(m.gains)-1)], true
-	case "max":
-		return m.gains[len(m.gains)-1], true
-	}
-	v, err := strconv.ParseFloat(m.gainSet, 64)
-	if err != nil {
-		return 0, false
-	}
-	return m.gains[nearestGain(m.gains, int(math.Round(v*10)))], true
+	return sdr.GainTenths(m.gainSet, m.gains, m.gainIdx)
 }
 
 func (m *Module) applyGainLocked(reset bool) {
 	if reset && m.gainSet == "auto" && len(m.gains) > 0 {
-		m.gainIdx = nearestGain(m.gains, autoStartTenths)
+		m.gainIdx = sdr.NearestGain(m.gains, autoStartTenths)
 	}
 	if m.tun == nil {
 		return

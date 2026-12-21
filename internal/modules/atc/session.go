@@ -2,12 +2,11 @@ package atc
 
 import (
 	"context"
-	"fmt"
 	"github.com/hugodrak/rfSuite/internal/config"
+	"github.com/hugodrak/rfSuite/internal/sdr"
 	"log"
 	"math"
 	"path/filepath"
-	"strconv"
 	"time"
 )
 
@@ -30,7 +29,7 @@ func (m *Module) session(ctx context.Context, c config.ATC) error {
 	m.tun, m.sim, m.tunerName, m.gains = tun, sim, tun.TunerName(), tun.Gains()
 	m.center, m.curCenter, m.skip, m.settled = center, center, 0, true
 	m.winSince = time.Now()
-	m.gainIdx = nearestGain(m.gains, autoStartTenths)
+	m.gainIdx = sdr.NearestGain(m.gains, autoStartTenths)
 	m.gainApplied, m.gainShift = 0, 0
 	m.applyGainLocked(false)
 	desc := "rtl_tcp"
@@ -39,8 +38,8 @@ func (m *Module) session(ctx context.Context, c config.ATC) error {
 	} else if m.tunerName != "" {
 		desc += " " + m.tunerName
 	}
-	m.detail = desc + " running"
 	m.mu.Unlock()
+	m.life.SetDetail(desc + " running")
 	log.Printf("atc: %s, centre %.4f MHz", desc, float64(center)/1e6)
 
 	var b *bank
@@ -55,34 +54,25 @@ func (m *Module) session(ctx context.Context, c config.ATC) error {
 		m.mu.Unlock()
 	}()
 
-	buf := make([]byte, 128<<10)
-	have := 0
-	stuckChecked := false
-	var pllSeen, pllBase int64
-	sessStart := time.Now()
+	iq := sdr.NewIQStream(tun, "atc", 128<<10)
+	iq.Warn = m.life.SetWarn
+	iq.OnRedial = func() {
+		m.life.SetDetail("rtl_tcp reconnected")
+		m.mu.Lock()
+		m.applyGainLocked(false)
+		m.mu.Unlock()
+	}
 	lastAuto, lastCap := time.Now(), time.Time{}
 	quiet := 0
 	anyOpen := false
 	for ctx.Err() == nil {
-		n, err := tun.Read(buf[have:])
+		data, err := iq.Next(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if tc, ok := tun.(*tcpTuner); ok && !tc.c.Exited() {
-				if rerr := tc.c.Redial(ctx); rerr == nil {
-					m.setDetail("rtl_tcp reconnected")
-					m.mu.Lock()
-					m.applyGainLocked(false)
-					m.mu.Unlock()
-					continue
-				}
-			}
 			return err
 		}
-		n += have
-		even := n &^ 1
-		data := buf[:even]
 		now := time.Now()
 
 		m.mu.Lock()
@@ -120,13 +110,6 @@ func (m *Module) session(ctx context.Context, c config.ATC) error {
 		}
 
 		if len(data) > 0 {
-			if !stuckChecked && len(data) >= 4*stuckPeriod+2 {
-				stuckChecked = true
-				if isStuckPattern(data) {
-					m.setWarn("warning: dongle returns a repeating 3760-byte pattern (tuner PLL not locked?) - replug it")
-					log.Printf("atc: IQ stream repeats every %d bytes (stuck dongle)", stuckPeriod)
-				}
-			}
 			m.spec.Feed(data, curCenter, IQRate)
 			// (re)build the bank for the settled centre / new plan
 			if metas != nil || b == nil || b.center != curCenter {
@@ -183,25 +166,6 @@ func (m *Module) session(ctx context.Context, c config.ATC) error {
 					m.hub.Publish(b.toPCM(mix))
 				}
 				m.publishStatus(b, now)
-			}
-		}
-		// keep the odd byte for the next read
-		if n > even {
-			buf[0] = buf[even]
-			have = 1
-		} else {
-			have = 0
-		}
-
-		if tc, ok := tun.(*tcpTuner); ok {
-			// librtlsdr prints one "PLL not locked" while opening the
-			// device (benign); only later ones indicate trouble
-			if time.Since(sessStart) < 3*time.Second {
-				pllSeen = tc.c.PLLErrors()
-				pllBase = pllSeen
-			} else if p := tc.c.PLLErrors(); p > pllSeen {
-				pllSeen = p
-				m.setWarn(fmt.Sprintf("warning: tuner reports PLL not locked (%d times) - check the dongle", p-pllBase))
 			}
 		}
 		if gainShift != 0 {
@@ -331,44 +295,14 @@ func (m *Module) autoRange(quiet int) int {
 	return 0
 }
 
-func nearestGain(gains []int, tenths int) int {
-	best := 0
-	for i, g := range gains {
-		if absInt(g-tenths) < absInt(gains[best]-tenths) {
-			best = i
-		}
-	}
-	return best
-}
-
-func absInt(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
-}
-
 // currentGainTenthsLocked resolves the gain setting to a tuner step.
 func (m *Module) currentGainTenthsLocked() (int, bool) {
-	if len(m.gains) == 0 {
-		return 0, false
-	}
-	switch m.gainSet {
-	case "auto":
-		return m.gains[min(m.gainIdx, len(m.gains)-1)], true
-	case "max":
-		return m.gains[len(m.gains)-1], true
-	}
-	v, err := strconv.ParseFloat(m.gainSet, 64)
-	if err != nil {
-		return 0, false
-	}
-	return m.gains[nearestGain(m.gains, int(math.Round(v*10)))], true
+	return sdr.GainTenths(m.gainSet, m.gains, m.gainIdx)
 }
 
 func (m *Module) applyGainLocked(reset bool) {
 	if reset && m.gainSet == "auto" && len(m.gains) > 0 {
-		m.gainIdx = nearestGain(m.gains, autoStartTenths)
+		m.gainIdx = sdr.NearestGain(m.gains, autoStartTenths)
 	}
 	if m.tun == nil {
 		return

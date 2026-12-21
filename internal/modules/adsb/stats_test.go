@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func TestParseAVR(t *testing.T) {
@@ -127,21 +126,5 @@ func TestTrackerRangeStats(t *testing.T) {
 	}
 	if r := tr.TakeBucketRange(); r != 0 {
 		t.Fatalf("bucket not reset %v", r)
-	}
-}
-
-func TestHistoryAggregate(t *testing.T) {
-	var h history
-	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC).UnixMilli()
-	for i := 0; i < 18; i++ { // 3 minutes of 10 s points
-		sig := -20.0
-		h.add(HistPoint{T: base + int64(i)*10000, Rate: float64(i), Aircraft: i, SignalDBFS: &sig})
-	}
-	m := h.minutes()
-	if len(m) != 3 || m[0].T != base || m[0].Rate != 2.5 || m[0].Aircraft != 5 || *m[0].SignalDBFS != -20 {
-		t.Fatalf("%+v", m)
-	}
-	if f := h.tenSec(); len(f) != 18 || f[17].Rate != 17 {
-		t.Fatalf("fine %d", len(f))
 	}
 }

@@ -21,25 +21,22 @@ type Module struct {
 	cfg     *config.Store
 	Tracker *Tracker
 
+	life    core.Lifecycle
+	startMu sync.Mutex // serialises Start
 	mu      sync.Mutex
-	cancel  context.CancelFunc
-	done    chan struct{}
-	state   core.State
-	detail  string
 	srcName string
-	runDev  string // normalized device spec held while running
 
-	rateWin  rateCounter // all frames from the source
-	validWin rateCounter
+	rateWin  sdr.RateCounter // all frames from the source
+	validWin sdr.RateCounter
 	rx       RxStats
-	hist     history
+	hist     sdr.History
 
 	valid, total uint64 // session counters (under mu)
 	nmea         nmeaRing
 }
 
 func New(cfg *config.Store) *Module {
-	m := &Module{cfg: cfg, Tracker: NewTracker(), state: core.StateStopped}
+	m := &Module{cfg: cfg, Tracker: NewTracker()}
 	c := cfg.Get()
 	m.Tracker.SetReceiver(c.Receiver.Lat, c.Receiver.Lon, c.Receiver.Set)
 	// Source/radio changes are applied by the server (PUT /api/config
@@ -49,15 +46,8 @@ func New(cfg *config.Store) *Module {
 }
 
 func (m *Module) Info() core.Info {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	info := core.Info{ID: "ais", Name: "AIS", Order: 2, State: m.state, Detail: m.detail, UsesSDR: m.usesSDR()}
-	if m.cancel != nil && m.runDev != "" {
-		info.UsesSDR, info.Device = true, m.runDev // what we actually hold
-	} else if info.UsesSDR {
-		info.Device = sdr.Normalize(string(m.cfg.Get().AIS.Device))
-	}
-	return info
+	base := core.Info{ID: "ais", Name: "AIS", Order: 2, UsesSDR: m.usesSDR()}
+	return m.life.Info(base, sdr.Normalize(string(m.cfg.Get().AIS.Device)))
 }
 
 func (m *Module) usesSDR() bool {
@@ -88,43 +78,40 @@ func (m *Module) source() (Source, string, error) {
 }
 
 func (m *Module) Start(parent context.Context) error {
-	m.mu.Lock()
-	if m.cancel != nil {
-		m.mu.Unlock()
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	if m.life.Running() {
 		return nil
 	}
 	src, name, err := m.source()
 	if err != nil {
-		m.state, m.detail = core.StateError, err.Error()
-		m.mu.Unlock()
+		m.life.Fail(err)
 		return err
 	}
 	var rec *recorder
 	if path := m.cfg.Get().AIS.RecordFile; path != "" {
 		if rec, err = openRecorder(path); err != nil {
-			m.state, m.detail = core.StateError, "record: "+err.Error()
-			m.mu.Unlock()
+			m.life.Fail(fmt.Errorf("record: %w", err))
 			return err
 		}
 		log.Printf("ais: recording NMEA to %s", path)
 	}
-	ctx, cancel := context.WithCancel(parent)
-	m.cancel, m.done = cancel, make(chan struct{})
-	m.state, m.detail, m.srcName = core.StateRunning, "starting", name
-	m.valid, m.total = 0, 0
-	m.runDev = ""
+	runDev := ""
 	if name == "rtlsdr" {
-		m.runDev = sdr.Normalize(string(m.cfg.Get().AIS.Device))
+		runDev = sdr.Normalize(string(m.cfg.Get().AIS.Device))
 	}
-	done := m.done
+	m.mu.Lock()
+	m.srcName = name
+	m.valid, m.total = 0, 0
 	m.mu.Unlock()
+	ctx, done := m.life.Begin(parent, runDev)
 	m.rx.reset(name)
 	m.Tracker.ResetSession()
 
 	nmeaSeq := 0
 	sink := func(f *Frame) {
 		now := time.Now()
-		m.rateWin.add()
+		m.rateWin.Add()
 		if rec != nil {
 			rec.write(f, now)
 		}
@@ -146,7 +133,7 @@ func (m *Module) Start(parent context.Context) error {
 			m.Tracker.CountReceived()
 			return
 		}
-		m.validWin.add()
+		m.validWin.Add()
 		m.rx.addValid(ci, f.Signal)
 		m.Tracker.Ingest(&msg, f.Channel, f.Signal, now)
 	}
@@ -158,9 +145,7 @@ func (m *Module) Start(parent context.Context) error {
 	}
 	status := func(s string) {
 		log.Printf("ais: %s", s)
-		m.mu.Lock()
-		m.detail = s
-		m.mu.Unlock()
+		m.life.SetDetail(s)
 	}
 	go m.sampleHistory(ctx)
 	go func() {
@@ -169,31 +154,18 @@ func (m *Module) Start(parent context.Context) error {
 			defer rec.close()
 		}
 		err := src.Run(ctx, sink, reject, status)
-		m.mu.Lock()
 		if err != nil && ctx.Err() == nil {
-			m.state, m.detail = core.StateError, err.Error()
 			log.Printf("ais: %v", err)
 		} else {
-			m.state, m.detail = core.StateStopped, ""
+			err = nil
 		}
-		m.cancel = nil
-		m.mu.Unlock()
+		m.life.End(err)
 	}()
 	return nil
 }
 
 func (m *Module) Stop() error {
-	m.mu.Lock()
-	cancel, done := m.cancel, m.done
-	m.mu.Unlock()
-	if cancel == nil {
-		return nil
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-	}
+	m.life.Stop(3 * time.Second)
 	return nil
 }
 
@@ -208,7 +180,7 @@ type snapshot struct {
 
 func (m *Module) snapshot() snapshot {
 	vs, st := m.Tracker.Snapshot()
-	st.Rate = m.validWin.rate()
+	st.Rate = m.validWin.Rate()
 	info := m.Info()
 	return snapshot{Now: time.Now().UnixMilli(), Stats: st, State: info.State, Detail: info.Detail,
 		Receiver: m.receiver(info.State == core.StateRunning, len(vs)), Vessels: vs}
@@ -223,7 +195,7 @@ func (m *Module) receiver(running bool, vesselsNow int) ReceiverInfo {
 	// errors by reject(); both end up in ri.MsgsRejected.
 	ri.MsgsTotal = m.valid + ri.MsgsRejected
 	m.mu.Unlock()
-	ri.Rate = m.validWin.rate()
+	ri.Rate = m.validWin.Rate()
 	ri.VesselsNow, ri.VesselsUnique = vesselsNow, ss.Unique
 	if ss.HasRef {
 		r := round1(ss.MaxRangeNM)
@@ -245,18 +217,16 @@ func (m *Module) sampleHistory(ctx context.Context) {
 			return
 		case now := <-t.C:
 			vs, st := m.Tracker.Snapshot()
-			p := HistPoint{T: now.UnixMilli() / 10000 * 10000, Rate: m.validWin.rate(), Vessels: len(vs), WithPos: st.WithPos}
-			m.rx.mu.Lock()
-			if mean, _, _, ok := m.rx.signalOver(10); ok {
-				p.SignalDBFS = dbfsPtr(mean)
+			p := sdr.HistPoint{T: now.UnixMilli() / 10000 * 10000, Rate: m.validWin.Rate(), Count: len(vs), WithPos: st.WithPos}
+			if mean, _, _, ok := m.rx.SignalOver(10); ok {
+				p.SignalDBFS = sdr.DBFSPtr(mean)
 			}
 			p.NoiseDBFS = m.rx.noiseDBFS()
-			m.rx.mu.Unlock()
 			if r := m.Tracker.TakeBucketRange(); r > 0 {
 				v := round1(r)
 				p.MaxRangeNM = &v
 			}
-			m.hist.add(p)
+			m.hist.Add(p)
 		}
 	}
 }
@@ -280,10 +250,10 @@ func (m *Module) Mount(mux *http.ServeMux, p string) {
 	})
 	mux.HandleFunc("GET "+p+"stats/history", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("res") == "10s" {
-			core.WriteJSON(w, m.hist.tenSec())
+			core.WriteJSON(w, histJSON(m.hist.TenSec()))
 			return
 		}
-		core.WriteJSON(w, m.hist.minutes())
+		core.WriteJSON(w, histJSON(m.hist.Minutes()))
 	})
 	// most recent NMEA sentences (native frames are re-encoded); ?n=50
 	mux.HandleFunc("GET "+p+"nmea", func(w http.ResponseWriter, r *http.Request) {
@@ -312,7 +282,7 @@ func (r *nmeaRing) add(lines []string, ch byte, sig float64, now time.Time) {
 		e.Channel = string(ch)
 	}
 	if sig > 0 {
-		e.SignalDBFS = dbfsPtr(sig)
+		e.SignalDBFS = sdr.DBFSPtr(sig)
 	}
 	r.mu.Lock()
 	for _, l := range lines {

@@ -1,6 +1,7 @@
 package cell
 
 import (
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"math/rand/v2"
 )
@@ -26,7 +27,7 @@ type lteGen struct {
 	p    LTECellParams
 	h    [4]complex64 // flat channel per antenna port
 	rng  *rand.Rand
-	fft  *cfft
+	fft  *dsp.CFFT
 	pss  [62]complex64
 	sss  [2][62]float32
 	crs  [20][7][12]complex64 // per slot / symbol (only CRS symbols filled)
@@ -42,7 +43,7 @@ func newLTEGen(p LTECellParams, seed uint64) *lteGen {
 	if p.BWRB == 0 {
 		p.BWRB = 50
 	}
-	g := &lteGen{p: p, rng: rand.New(rand.NewPCG(seed, uint64(p.PCI))), fft: newCFFT(nFFT)}
+	g := &lteGen{p: p, rng: rand.New(rand.NewPCG(seed, uint64(p.PCI))), fft: dsp.NewCFFT(nFFT)}
 	g.h = [4]complex64{1, cis(1.1) * 0.8, cis(-2.0) * 0.6, cis(2.6) * 0.5}
 	nid1, nid2 := p.PCI/3, p.PCI%3
 	g.pss = ltePSS(nid2)
@@ -163,7 +164,7 @@ func (g *lteGen) frame(sfn int, out []complex64) {
 			for kk := range 72 {
 				g.buf[binOf(kkOffset(kk))] = g.grid[l][kk]
 			}
-			g.fft.inverse(g.buf[:])
+			g.fft.Inverse(g.buf[:])
 			st := symStart(ns, l, false)
 			cp := cpNormal
 			if l == 0 {
@@ -181,7 +182,7 @@ type nrGen struct {
 	pci  int
 	load float64
 	rng  *rand.Rand
-	fft  *cfft
+	fft  *dsp.CFFT
 	pss  [127]float32
 	sss  [127]float32
 	buf  [nFFT]complex64
@@ -190,7 +191,7 @@ type nrGen struct {
 var nrSSBSymbols = []int{2, 8}
 
 func newNRGen(pci int, load float64, seed uint64) *nrGen {
-	return &nrGen{pci: pci, load: load, rng: rand.New(rand.NewPCG(seed, uint64(pci)+7)), fft: newCFFT(nFFT),
+	return &nrGen{pci: pci, load: load, rng: rand.New(rand.NewPCG(seed, uint64(pci)+7)), fft: dsp.NewCFFT(nFFT),
 		pss: nrPSS(pci % 3), sss: nrSSS(pci/3, pci%3)}
 }
 
@@ -227,7 +228,7 @@ func (g *nrGen) period(out []complex64) {
 				}
 				g.buf[binOf(off)] = v
 			}
-			g.fft.inverse(g.buf[:])
+			g.fft.Inverse(g.buf[:])
 			st := symStart(ns, l, false)
 			cp := cpNormal
 			if l == 0 {

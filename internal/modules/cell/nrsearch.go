@@ -1,6 +1,7 @@
 package cell
 
 import (
+	"github.com/hugodrak/rfSuite/internal/dsp"
 	"math"
 	"sort"
 	"sync"
@@ -41,19 +42,19 @@ func nrPSSReplica(nid2 int) [nFFT]complex64 {
 	for n, v := range d {
 		buf[binOf(nrOffset(n))] = complex(v, 0)
 	}
-	newCFFT(nFFT).inverse(buf[:])
+	dsp.NewCFFT(nFFT).Inverse(buf[:])
 	return buf
 }
 
 type nrSearcher struct {
 	corr *correlator
-	fft  *cfft
+	fft  *dsp.CFFT
 	pss  [3][127]float32
 	pfa  float64
 }
 
 func newNRSearcher() *nrSearcher {
-	s := &nrSearcher{fft: newCFFT(nFFT), pfa: 1e-3}
+	s := &nrSearcher{fft: dsp.NewCFFT(nFFT), pfa: 1e-3}
 	var reps [][nFFT]complex64
 	for i := range 3 {
 		reps = append(reps, nrPSSReplica(i))

@@ -166,7 +166,7 @@ func (m *Module) snapshot() State {
 	defer m.mu.Unlock()
 	s := State{Now: now, State: info.State, Detail: info.Detail, Mode: m.mode, Carriers: []CarrierOut{}, Cells: []CellOut{},
 		Bands: append([]string(nil), m.bands...), NRNote: nrPBCHNote}
-	s.Scan = ScanInfo{Running: m.mode == "scan" && m.cancel != nil, Progress: math.Round(m.scanProg*1000) / 1000,
+	s.Scan = ScanInfo{Running: m.mode == "scan" && m.life.Running(), Progress: math.Round(m.scanProg*1000) / 1000,
 		Band: m.scanBand, FreqHz: m.scanFreq, Phase: m.scanPhase, Bands: m.scanBands}
 	if s.Scan.Bands == nil {
 		s.Scan.Bands = s.Bands
@@ -237,7 +237,7 @@ func (m *Module) snapshot() State {
 	sort.Slice(s.Carriers, func(i, j int) bool { return s.Carriers[i].CenterHz < s.Carriers[j].CenterHz })
 	s.PPMEst = m.ppmEstLocked(now)
 	ri := ReceiverInfo{Source: m.source(), SampleRate: SampleRate, PPM: m.ppm, Gain: m.gainSet}
-	if m.cancel != nil {
+	if m.life.Running() {
 		ri.Source = m.srcName
 		ri.UptimeS = math.Round(time.Since(m.started).Seconds()*10) / 10
 	}
@@ -263,7 +263,7 @@ func readJSON(r *http.Request, v any) error {
 func (m *Module) running() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.cancel != nil
+	return m.life.Running()
 }
 
 // PPMChange is one config field written by apply-ppm.
@@ -491,7 +491,7 @@ func (m *Module) Mount(mux *http.ServeMux, p string) {
 			return
 		}
 		raw := strings.Trim(string(req.Gain), "\" ")
-		g, ok := normGain(raw)
+		g, ok := sdr.NormGain(raw)
 		if !ok {
 			http.Error(w, "bad gain "+raw, http.StatusBadRequest)
 			return
