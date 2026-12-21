@@ -14,7 +14,7 @@
 
 ## Status
 - Phase 1 (ADS-B) core is done and running on the RTL-SDR v3.
-- **Now:** Phase 7 (Cellular: LTE/5G cell scanner + OpenCelliD tower map). Phase 4 (ATC) is built and committed; its live validation is pending. AIS is built; live validation is waiting for a location with ship reception (first live test 2026-12-13 indoors with a 1090 MHz-length antenna: 0 frames, clean noise).
+- **Now:** Phase 7 Cellular done (live: 7 LTE + 1 NR cell) and Phase 6 IoT groundwork done (live: 1 thermometer, 1 wM-Bus meter). Phase 4 (ATC) is built and committed; its live validation is pending. AIS is built; live validation is waiting for a location with ship reception (first live test 2026-12-13 indoors with a 1090 MHz-length antenna: 0 frames, clean noise).
 - Items marked _UPCOMING_ are queued and not started.
 
 ## Phase 1 – ADS-B core (done)
@@ -70,7 +70,7 @@
   showing Teracom muxes per transmitter. Full DVB-T reception would need
   an external decoder.
 
-## Phase 6 – ISM / IoT sensors _(UPCOMING)_
+## Phase 6 – ISM / IoT sensors _(groundwork done; better antennas, mode 7/ELL decryption, LoRa next)_
 - 433.92 MHz and 868 MHz: integrate `rtl_433` JSON output first (weather
   stations, temperature sensors, tyre-pressure sensors, remotes, some meters).
 - Wireless M-Bus (EN 13757-4, T1/C1 at 868.95 MHz) for water/heat meters.
@@ -82,7 +82,7 @@
 - Legal: Swedish law (LEK) prohibits using or spreading message content not
   meant for you. Log device presence; decrypt only your own devices.
 
-## Phase 7 – Cellular LTE/5G scanner (in progress)
+## Phase 7 – Cellular LTE/5G scanner (done; NR PBCH decode and NR CFO mismatch open)
 - Hardware limit: the RTL-SDR v3 reaches ~1.7 GHz. Visible downlinks in Sweden:
   700 MHz (B28/n28, LTE + 5G NR), 800 MHz (B20, LTE) and 900 MHz (B8).
   Not visible: 1800/2100/2600 MHz LTE or 3.5 GHz 5G (n78).
