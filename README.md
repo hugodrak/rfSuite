@@ -11,9 +11,13 @@ on the online features yourself.
 |---|--------|------|--------|
 | 1 | **ADS-B** – aircraft (Mode S / 1090ES) | 1090 MHz | working |
 | 2 | **AIS** – vessels | 161.975 / 162.025 MHz | working (native decoder; live validation pending) |
-| 3 | **FM** broadcast + RDS | 88–108 MHz | planned |
-| 4 | **ATC** AM airband | 118–137 MHz | planned |
+| 3 | **FM** broadcast – stereo, RDS, band scan | 88–108 MHz | working |
+| 4 | **ATC** AM airband – 8.33 kHz channels, squelch, scan | 118–137 MHz | working |
 | 5 | **DVB-T/T2** Swedish TV | UHF | planned |
+| 6 | **IoT** – ISM sensors via rtl_433, wM-Bus meters | 433 / 868 MHz | groundwork |
+| 7 | **CELL** – LTE/5G cell scanner + tower map | 700 / 800 / 900 MHz | working |
+
+Press the module number (`1`–`7`) to switch tabs.
 
 One dongle can only tune one frequency at a time. The module registry
 therefore runs at most one SDR module per dongle: starting a module stops
@@ -25,6 +29,7 @@ can run around the clock on one while other modules use the other (see
 
 ```sh
 brew install librtlsdr          # or: apt install rtl-sdr
+brew install rtl_433            # only needed for the IoT module
 go build -o bin/rfsuite ./cmd/rfsuite
 ./bin/rfsuite                   # http://127.0.0.1:8090
 ```
@@ -37,11 +42,18 @@ Useful flags:
 -adsb-source rtl_adsb|avr|beast|replay
 -adsb-addr host:30002       for avr (dump1090/readsb raw) or beast (:30005)
 -adsb-file file.avr         replay a capture (no hardware needed)
--adsb-device 1|serial:XXXX  which dongle ADS-B uses
+-adsb-device 1|serial:XXXX  which dongle ADS-B uses (same for -ais/-fm/-atc/-iot/-cell-device)
+-adsb-record file.avr       append raw frames to a replayable file (also -ais-record)
+-ais-source rtlsdr|nmea-udp|nmea-tcp|replay
+-fm-source rtltcp|sim       sim = synthetic band, no hardware (same for -atc/-cell-source)
+-fm-freq 99.3               start FM on a station (also -atc-freq 118.505)
+-iot-source rtl433|replay|net
+-iot-file testdata/iot-sample.jsonl   replay simulated sensors
+-update-db                  download the offline aircraft DB and exit
 -dev web                    serve web assets from disk (live frontend editing)
 ```
 
-Override flags (`-listen`, `-adsb-*`) apply to the running instance only and
+Override flags (`-listen`, `-<module>-*`) apply to the running instance only and
 are never written to the config file, not even when you save settings in the
 UI. If you change an overridden setting in the UI, that new value is saved
 and replaces the override.
@@ -89,6 +101,38 @@ The Mode S decoder is written in pure Go and covers:
 - callsign, altitude (25 ft and Gillham), squawk, velocity, and emergency status
 - global and local CPR position decoding
 
+## FM and ATC
+
+Both use `rtl_tcp` plus native Go DSP (`internal/dsp`). Audio plays in the
+browser through an AudioWorklet. FM has stereo, RDS (station name, radio text)
+and a band scan. ATC uses the 8.33 kHz channel names, has squelch, and can
+monitor one channel or scan a list.
+
+## IoT / ISM sensors (groundwork)
+
+Runs `rtl_433` (433.92 MHz, 868 MHz or hopping) and tracks the devices it hears:
+weather stations, thermometers, tyre sensors, remotes, door sensors and meters.
+Wireless M-Bus meters (868.95 MHz) are parsed in pure Go (`internal/wmbus`).
+
+Privacy: payloads are decoded and decrypted (AES mode 5) **only for meters you
+mark as your own and add a key for**. Other people's meters keep only header
+fields: maker, type and ID. Decrypting meters you don't own is not allowed in
+Sweden. Meter keys are stored in the config, never logged, and returned as
+`********` by the API.
+
+## Cellular (LTE / 5G)
+
+Scans the bands the RTL-SDR v3 can reach (B28 700, B20 800, B8 900 MHz) and
+finds cells in Go: LTE PSS/SSS with MIB decode, and the 5G NR SSB on n28. It
+shows PCI, signal, SINR and the dongle's ppm error, which you can apply to every
+module. A band chart shows the carriers with the operators that hold each band
+in Sweden.
+
+The tower map uses the OpenCelliD database (opt-in, free token, downloaded into
+`data/`). A PCI can't be linked to a specific OpenCelliD cell, so for a heard
+cell the map offers **candidate** towers by operator, technology and distance.
+3.5 GHz 5G is out of reach for this dongle.
+
 ## Themes
 
 - **Dark**: low-glare tactical palette.
@@ -109,6 +153,8 @@ Settings → *Online* has one master switch plus two sub-toggles:
 - **Enrichment**: looks up an aircraft's registration, type and operator by its
   ICAO hex code on hexdb.io. Results are cached on disk in `data/`, so they
   keep working offline afterwards.
+- **OpenCelliD**: downloads the Swedish tower database (MCC 240) with your
+  free token. The token is stored in the config and never shown or logged.
 
 ## Layout
 
@@ -119,7 +165,16 @@ internal/sdr/           dongle enumeration, device specs, bias-tee
 internal/config/        persistent settings
 internal/server/        HTTP API + static assets
 internal/enrich/        optional online lookups + disk cache
+internal/dsp/           shared DSP (filters, resampling, FFT helpers)
+internal/acdb/          offline aircraft DB + airline table
+internal/ocid/          OpenCelliD tower DB
+internal/wmbus/         Wireless M-Bus parser and decryption
 internal/modules/adsb/  decoder, CPR, tracker, sources
+internal/modules/ais/   GMSK/HDLC AIS decoder
+internal/modules/fm/    WBFM, stereo, RDS
+internal/modules/atc/   AM airband
+internal/modules/iot/   rtl_433 source, device tracker
+internal/modules/cell/  LTE/NR cell search, band scan
 internal/modules/planned/ roadmap placeholders
 web/                    embedded frontend (vanilla ES modules, Leaflet, Blueprint icons)
 tools/                  asset/dev helpers
@@ -133,3 +188,10 @@ tools/                  asset/dev helpers
 - Airports/runways from OurAirports (public domain)
 - Airline table from OpenFlights (ODbL)
 - Aircraft DB downloaded on demand from tar1090-db (not bundled)
+- Tower data from OpenCelliD (CC BY-SA 4.0), downloaded on demand (not bundled)
+- rtl_433 (GPL-2.0) is run as an external program, not bundled
+- wM-Bus test vectors in `internal/wmbus/wmbus_test.go` come from wmbusmeters (GPL-3.0)
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).
