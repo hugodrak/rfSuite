@@ -1,11 +1,13 @@
-// Map shell: Leaflet with an offline vector basemap (Natural Earth, drawn on a
-// canvas renderer), optional opt-in CARTO raster tiles, receiver marker with
+// Map shell: Leaflet with an offline vector basemap (zoom-tiered OSM/Natural
+// Earth tile packs drawn into canvas tiles, see basemap.js), optional opt-in
+// CARTO raster tiles, receiver marker with
 // range rings and a coverage polygon, plus a fast canvas overlay layer class
 // used by modules to draw hundreds of objects without DOM churn.
 /* global L */
 import { prefs } from './prefs.js';
 import { pal } from './theme.js';
 import { icon } from './icons.js';
+import { VectorBasemap, loadPlaces, drawPlaces, BASEMAP_ATTRIBUTION } from './basemap.js';
 
 const NM = 1852;
 const RINGS_NM = [50, 100, 150, 200];
@@ -133,13 +135,13 @@ export class RFMap {
 
     const pane = (name, z) => { const p = this.map.createPane(name); p.style.zIndex = z; return p; };
     pane('basemap', 150);
+    pane('baselabels', 360).classList.add('leaflet-nohit-pane');
     pane('rings', 380);
     pane('apt', 390).classList.add('leaflet-nohit-pane');
     pane('trails', 410).classList.add('leaflet-nohit-pane');
     pane('vsl', 415).classList.add('leaflet-nohit-pane');
     pane('ac', 420).classList.add('leaflet-nohit-pane');
 
-    this.vecRenderer = L.canvas({ pane: 'basemap', padding: 0.5 });
     this.ringRenderer = L.canvas({ pane: 'rings', padding: 0.5 });
     this.receiver = null;
     this.rcvLayer = L.layerGroup().addTo(this.map);
@@ -161,19 +163,16 @@ export class RFMap {
   }
 
   async loadBasemap() {
-    const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const [countries, lakes] = await Promise.all([get('data/countries.geojson'), get('data/lakes.geojson')]);
-    const opts = { pane: 'basemap', renderer: this.vecRenderer, interactive: false, smoothFactor: 1.5 };
-    if (countries) this.countries = L.geoJSON(countries, { ...opts, style: () => this._landStyle() }).addTo(this.map);
-    if (lakes) this.lakes = L.geoJSON(lakes, { ...opts, style: () => this._lakeStyle() }).addTo(this.map);
+    this.base = new VectorBasemap({ attribution: BASEMAP_ATTRIBUTION }).addTo(this.map);
+    this.places = await loadPlaces();
+    this.labels = new CanvasOverlay((ctx, project, w, h) => {
+      if (!this.tiles) drawPlaces(this.places, ctx, project, w, h, this.map.getZoom());
+    }, { pane: 'baselabels', padding: 0.1 }).addTo(this.map);
   }
 
-  _landStyle() { const p = pal(); return { color: p.border, weight: 1, fillColor: p.land, fillOpacity: 1 }; }
-  _lakeStyle() { const p = pal(); return { color: p.lakeEdge, weight: 1, fillColor: p.lake, fillOpacity: 1 }; }
-
   applyTheme() {
-    this.countries?.setStyle(this._landStyle());
-    this.lakes?.setStyle(this._lakeStyle());
+    this.base?.redraw();
+    this.labels?.redraw();
     this.drawReceiver();
     this.drawCoverage();
   }
@@ -189,6 +188,7 @@ export class RFMap {
       this.tiles.remove();
       this.tiles = null;
     }
+    this.labels?.redraw();
     const r = cfg.receiver;
     this.receiver = r && r.set ? { lat: r.lat, lon: r.lon } : null;
     this.drawReceiver();

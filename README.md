@@ -145,6 +145,24 @@ download the tar1090-db aircraft database (~9 MB) into `data/`. Registration,
 type and model are then looked up locally. Airline names come from the
 callsign prefix, using a table built into the binary.
 
+## Offline basemap
+
+The map is drawn from vector tile packs embedded in the binary
+(`web/data/map/*.rfm.gz`, ~8.3 MB), so it works with no network. Detail follows
+the zoom level:
+
+| Pack | Map zoom | Coverage | Content |
+|------|----------|----------|---------|
+| L4 | ≤ 4 | world | Natural Earth land, large lakes, borders |
+| L7 | 5–7 | Europe | OSM coastline (Nordics), lakes, rivers, motorways/major roads, rail, urban areas |
+| L10 | 8–10 | Sweden, Finland, Estonia (+ coast) | OSM coastline, lakes, rivers, roads down to secondary, rail, built-up areas |
+| L13 | ≥ 11 | Stockholm and eastern Mälaren | OSM, all water, all streets down to residential, rail |
+
+Outside a pack's coverage the map falls back to the next coarser pack.
+`web/data/map/places.json` holds the place labels. Rebuild with
+`tools/mapbuild` (see the header of `tools/mapbuild/main.go` for the
+downloads; `-detail minlon,minlat,maxlon,maxlat` moves the L13 region).
+
 ## Online features (off by default)
 
 Settings → *Online* has one master switch plus two sub-toggles:
@@ -184,7 +202,8 @@ tools/                  asset/dev helpers
 
 - Leaflet (BSD-2)
 - Blueprint icons © Palantir (Apache-2.0)
-- Natural Earth map data (public domain)
+- Basemap: © OpenStreetMap contributors (ODbL 1.0), via Geofabrik extracts and
+  osmdata.openstreetmap.de land polygons; Natural Earth (public domain)
 - Airports/runways from OurAirports (public domain)
 - Airline table from OpenFlights (ODbL)
 - Aircraft DB downloaded on demand from tar1090-db (not bundled)
