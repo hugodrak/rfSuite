@@ -14,7 +14,7 @@
 
 ## Status
 - Phase 1 (ADS-B) core is done and running on the RTL-SDR v3.
-- **Now:** Phase 4 (ATC AM airband), reusing the rtl_tcp tuner. AIS is built; live validation is waiting for a location with ship reception (first live test 2026-12-13 indoors with a 1090 MHz-length antenna: 0 frames, clean noise).
+- **Now:** Phase 7 (Cellular: LTE/5G cell scanner + OpenCelliD tower map). Phase 4 (ATC) is built and committed; its live validation is pending. AIS is built; live validation is waiting for a location with ship reception (first live test 2026-12-13 indoors with a 1090 MHz-length antenna: 0 frames, clean noise).
 - Items marked _UPCOMING_ are queued and not started.
 
 ## Phase 1 – ADS-B core (done)
@@ -81,6 +81,22 @@
 - Live device list (type, ID, last seen, RSSI), graphs for your own sensors.
 - Legal: Swedish law (LEK) prohibits using or spreading message content not
   meant for you. Log device presence; decrypt only your own devices.
+
+## Phase 7 – Cellular LTE/5G scanner (in progress)
+- Hardware limit: the RTL-SDR v3 reaches ~1.7 GHz. Visible downlinks in Sweden:
+  700 MHz (B28/n28, LTE + 5G NR), 800 MHz (B20, LTE) and 900 MHz (B8).
+  Not visible: 1800/2100/2600 MHz LTE or 3.5 GHz 5G (n78).
+- [ ] Band scanner: PSD sweep of the 700/800/900 MHz downlink bands, carrier
+      detection with bandwidth estimate, operator label from the Swedish band plan
+- [ ] LTE cell search: PSS/SSS → PCI, timing, CFO, RSRP/SINR; MIB (bandwidth, SFN)
+- [ ] 5G NR (n28, 15 kHz SCS) SSB search: PSS/SSS → NR PCI, SSB RSRP
+- [ ] Dongle ppm calibration from LTE carriers (applies to all modules)
+- [ ] OpenCelliD tower database (MCC 240), downloaded once with the user's token
+      (online switch), then used offline: tower/site map layer
+- [ ] UI: map with towers, heard-cells list, band chart, scan/search controls
+- Limits: without SIB1 (needs the full channel bandwidth) the global cell ID
+  is unknown, so heard cells (PCI) can't be matched to a specific
+  OpenCelliD tower. Association is by operator, technology and distance only.
 
 ## Cross-cutting _(UPCOMING)_
 - Spectrum/waterfall view (`rtl_power` or native FFT) shared by all modules

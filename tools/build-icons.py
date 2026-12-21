@@ -18,7 +18,9 @@ compass flag data-connection symbol-diamond lightning code-block
 music volume-up volume-off volume-down step-forward step-backward fast-forward
 fast-backward star star-empty refresh list-detail-view time pause
 timeline-area-chart heat-grid lock unlock notifications history add trash
-edit tick disable high-priority grid-view th-list globe download""".split()
+edit tick disable high-priority grid-view th-list globe download
+mobile-phone zoom-to-fit key wrench
+temperature tint cloud drive-time home shield dashboard""".split()
 
 PATH_RE = re.compile(r'"([Mm][0-9A-Za-z .,\-]+)"')
 SAFE = re.compile(r'^[MmLlHhVvCcSsQqTtAaZz0-9 .,\-]+$')

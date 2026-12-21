@@ -5,6 +5,8 @@ const DEFAULTS = {
   pview: 'list', mod: 'adsb', shareLayers: true, airports: true,
   aisSort: { key: 'dist', dir: 1 }, aisMoving: false, aisLegend: false,
   confirmSwitch: true, fmVol: 0.8,
+  cellView: 'cells', cellSort: { key: 'rsrp', dir: -1 }, cellCarSort: { key: 'mhz', dir: 1 },
+  cellRadio: { LTE: true, NR: true, UMTS: true, GSM: true }, cellOpsOff: [],
 };
 const subs = new Map();
 

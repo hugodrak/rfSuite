@@ -81,3 +81,49 @@ func TestDevicesAndConfigOverrides(t *testing.T) {
 		t.Fatalf("system: %s", rec.Body)
 	}
 }
+
+// Secrets are masked in GET /api/config; a PUT carrying the mask keeps them.
+func TestConfigSecretRedaction(t *testing.T) {
+	dir := t.TempDir()
+	store, _ := config.Load(filepath.Join(dir, "rfs.json"))
+	store.Update(func(c *config.Config) { c.Cell.OpenCellIDToken = "pk.topsecret" })
+	srv := &Server{Reg: core.NewRegistry(context.Background()), Config: store, Static: fstest.MapFS{}, Meta: acdb.New(dir)}
+	h := srv.Handler()
+	get := func() config.Config {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/config", nil))
+		if bytes.Contains(rec.Body.Bytes(), []byte("topsecret")) {
+			t.Fatal("token leaked in GET /api/config")
+		}
+		var c config.Config
+		json.Unmarshal(rec.Body.Bytes(), &c)
+		return c
+	}
+	put := func(c config.Config) {
+		body, _ := json.Marshal(c)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("PUT", "/api/config", bytes.NewReader(body)))
+		if rec.Code != 200 || bytes.Contains(rec.Body.Bytes(), []byte("topsecret")) {
+			t.Fatalf("put: %d %s", rec.Code, rec.Body)
+		}
+	}
+	c := get()
+	if c.Cell.OpenCellIDToken != config.RedactedToken {
+		t.Fatalf("got %q", c.Cell.OpenCellIDToken)
+	}
+	c.Cell.Gain = "40"
+	put(c) // round trip of the masked config keeps the token
+	if s := store.Get().Cell; s.OpenCellIDToken != "pk.topsecret" || s.Gain != "40" {
+		t.Fatalf("stored %+v", s)
+	}
+	c.Cell.OpenCellIDToken = "pk.new"
+	put(c)
+	if store.Get().Cell.OpenCellIDToken != "pk.new" {
+		t.Fatal("new token not stored")
+	}
+	c.Cell.OpenCellIDToken = ""
+	put(c)
+	if store.Get().Cell.OpenCellIDToken != "" {
+		t.Fatal("token not cleared")
+	}
+}

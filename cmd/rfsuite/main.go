@@ -18,7 +18,9 @@ import (
 	"github.com/hugodrak/rfSuite/internal/modules/adsb"
 	"github.com/hugodrak/rfSuite/internal/modules/ais"
 	"github.com/hugodrak/rfSuite/internal/modules/atc"
+	"github.com/hugodrak/rfSuite/internal/modules/cell"
 	"github.com/hugodrak/rfSuite/internal/modules/fm"
+	"github.com/hugodrak/rfSuite/internal/modules/iot"
 	"github.com/hugodrak/rfSuite/internal/modules/planned"
 	"github.com/hugodrak/rfSuite/internal/sdr"
 	"github.com/hugodrak/rfSuite/internal/server"
@@ -43,6 +45,11 @@ func main() {
 	fmFreq := flag.String("fm-freq", "", "FM frequency to start on (MHz, e.g. 99.3, or Hz)")
 	atcSource := flag.String("atc-source", "", "override ATC source: rtltcp|sim (sim = synthetic airband, no hardware)")
 	atcDevice := flag.String("atc-device", "", "override ATC dongle: index (0, 1, ...) or serial:XXXX")
+	iotSource := flag.String("iot-source", "", "override IoT source: rtl433|replay|net (replay = rtl_433 JSON lines file)")
+	iotFile := flag.String("iot-file", "", "override IoT replay file (rtl_433 JSON lines, e.g. testdata/iot-sample.jsonl)")
+	iotDevice := flag.String("iot-device", "", "override IoT dongle: index (0, 1, ...) or serial:XXXX")
+	cellSource := flag.String("cell-source", "", "override cellular source: rtltcp|sim (sim = synthetic LTE/NR carriers, no hardware)")
+	cellDevice := flag.String("cell-device", "", "override cellular dongle: index (0, 1, ...) or serial:XXXX")
 	atcFreq := flag.String("atc-freq", "", "ATC single-mode channel to start on (MHz, e.g. 118.505 (8.33 name) or 121.5, or Hz)")
 	dev := flag.String("dev", "", "serve web assets from this directory (live editing)")
 	updateDB := flag.Bool("update-db", false, "download the offline aircraft database (needs internet) and exit")
@@ -79,6 +86,11 @@ func main() {
 		{"atc.source", *atcSource, func(c *config.Config) *string { return &c.ATC.Source }},
 		{"atc.device", *atcDevice, func(c *config.Config) *string { return (*string)(&c.ATC.Device) }},
 		{"atc.freq", *atcFreq, func(c *config.Config) *string { return &c.ATC.FreqOverride }},
+		{"cell.source", *cellSource, func(c *config.Config) *string { return &c.Cell.Source }},
+		{"cell.device", *cellDevice, func(c *config.Config) *string { return (*string)(&c.Cell.Device) }},
+		{"iot.source", *iotSource, func(c *config.Config) *string { return &c.IoT.Source }},
+		{"iot.file", *iotFile, func(c *config.Config) *string { return &c.IoT.File }},
+		{"iot.device", *iotDevice, func(c *config.Config) *string { return (*string)(&c.IoT.Device) }},
 	} {
 		if o.val != "" {
 			store.Override(o.name, o.field, o.val)
@@ -121,6 +133,8 @@ func main() {
 	reg.Add(ais.New(store))
 	reg.Add(fm.New(store))
 	reg.Add(atc.New(store))
+	reg.Add(cell.New(store))
+	reg.Add(iot.New(store))
 	for _, m := range planned.Roadmap() {
 		reg.Add(m)
 	}
@@ -142,6 +156,16 @@ func main() {
 	if cfg.FM.Autostart {
 		if err := reg.Start("fm"); err != nil {
 			log.Printf("fm autostart: %v", err)
+		}
+	}
+	if cfg.Cell.Autostart {
+		if err := reg.Start("cell"); err != nil {
+			log.Printf("cell autostart: %v", err)
+		}
+	}
+	if cfg.IoT.Autostart {
+		if err := reg.Start("iot"); err != nil {
+			log.Printf("iot autostart: %v", err)
 		}
 	}
 	if cfg.ATC.Autostart {

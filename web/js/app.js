@@ -12,14 +12,16 @@ import { AIS } from './modules/ais.js';
 import { RXView } from './modules/rx.js';
 import { FM } from './modules/fm.js';
 import { ATC } from './modules/atc.js';
+import { Cell } from './modules/cell.js';
+import { IoT } from './modules/iot.js';
 import { chanName } from './modules/airband.js';
 import { esc } from './modules/common.js';
 
 const $ = (id) => document.getElementById(id);
 const state = { config: null, modules: [], system: null, link: {}, snap: {} };
 let devAlias = {}; // "serial:XXX" -> "N" from the last /api/devices
-const MOD_NAME = { adsb: 'ADS-B', ais: 'AIS', fm: 'FM', atc: 'ATC', am: 'ATC', tv: 'DVB-T' };
-const PAGE_IDS = ['fm', 'atc']; // full-page modules
+const MOD_NAME = { adsb: 'ADS-B', ais: 'AIS', fm: 'FM', atc: 'ATC', am: 'ATC', tv: 'DVB-T', cell: 'CELL', iot: 'IoT' };
+const PAGE_IDS = ['fm', 'atc', 'iot']; // full-page modules
 
 // ---------- theme / toggles ----------
 function applyTheme() {
@@ -91,6 +93,35 @@ mods.atc = new ATC({
   onSnapshot: (s) => { state.snap.atc = s; if (state.active === 'atc') renderStatus(); },
   onLink: (ok) => { state.link.atc = ok; if (state.active === 'atc') renderStatus(); },
 });
+mods.cell = new Cell({
+  rfmap,
+  root: $('mp-cell'),
+  mapMount: document.querySelector('main'),
+  getConfig: () => state.config,
+  getModules,
+  saveMerged,
+  refreshConfig: async () => { try { applyConfig(await api.get('api/config')); } catch { /* keep */ } },
+  startStop: () => runToggle('cell'),
+  isRunning: () => state.modules.find((m) => m.id === 'cell')?.state === 'running',
+  takeover: () => takeoverHint('cell'),
+  banner: (m) => banner(m),
+  confirm: (title, html, ok) => askSwitch(title, html, { ok, icon: 'tick', noAsk: false }),
+  onSnapshot: (s) => { state.snap.cell = s; if (state.active === 'cell') renderStatus(); },
+  onLink: (ok) => { state.link.cell = ok; if (state.active === 'cell') renderStatus(); },
+});
+mods.iot = new IoT({
+  root: $('iotview'),
+  getConfig: () => state.config,
+  saveMerged,
+  refreshConfig: async () => { try { applyConfig(await api.get('api/config')); } catch { /* keep */ } },
+  startStop: () => runToggle('iot'),
+  takeover: () => takeoverHint('iot'),
+  banner: (m) => banner(m),
+  confirm: (title, html, ok) => askSwitch(title, html, { ok, icon: 'trash', noAsk: false }),
+  onSnapshot: (s) => { state.snap.iot = s; if (state.active === 'iot') renderStatus(); },
+  onLink: (ok) => { state.link.iot = ok; if (state.active === 'iot') renderStatus(); },
+});
+const MAP_STREAMED = ['ais', 'cell']; // map modules with a stream gated by backend liveness
 const isPage = (id) => !!mods[id]?.page;
 const airports = new Airports(rfmap);
 if (new URLSearchParams(location.search).has('debug')) window.rf = { mods, rfmap, rx, airports, prefs, state }; // console handle, ?debug only
@@ -143,8 +174,7 @@ function setActive(id) {
   // is shown, pause the map modules' SSE streams (they resume with a fresh snapshot)
   if (page && !wasPage) { mods.adsb.link.close(); if (mods.ais.started) mods.ais.link.close(); }
   else if (!page && wasPage) { mods.adsb.connect(); if (mods.ais.started) mods.ais.link.connect(); }
-  $('mp-adsb').hidden = id !== 'adsb';
-  $('mp-ais').hidden = id !== 'ais';
+  for (const k of ['adsb', 'ais', 'cell']) $('mp-' + k).hidden = id !== k;
   for (const b of $('tabs').querySelectorAll('.tab')) b.classList.toggle('on', b.dataset.id === id);
   if (page) {
     applyLayers();
@@ -152,10 +182,10 @@ function setActive(id) {
     return;
   }
   setIcon($('btn-fit'), mods[id].icon);
-  $('btn-fit').dataset.tip = id === 'ais' ? 'Fit all vessels' : 'Fit all aircraft';
+  $('btn-fit').dataset.tip = id === 'ais' ? 'Fit all vessels' : id === 'cell' ? 'Fit map to the candidate sites of the selected heard cell (F)' : 'Fit all aircraft';
   $('btn-posonly').hidden = id !== 'adsb';
   applyLayers();
-  setView(prefs.get('pview'));
+  if (id === 'cell') mods.cell.showPanel(); else setView(prefs.get('pview'));
   if (changed) {
     rfmap.setCoverage(state.snap[id]?.receiver?.range_by_bearing);
     renderStatus();
@@ -164,6 +194,7 @@ function setActive(id) {
 
 // panel views (list / RX) inside the active module panel
 function setView(v) {
+  if (state.active === 'cell') { mods.cell.setView(v === 'list' ? 'cells' : v); return; } // CELLS / BANDS / RX (own pref)
   v = v === 'rx' ? 'rx' : 'list';
   prefs.set('pview', v);
   if (isPage(state.active)) return;
@@ -210,8 +241,8 @@ function renderStatus() {
   const dot = $('st-src').querySelector('.dot');
   const txt = $('st-src-txt');
   const src = String(state.config?.[id]?.source || '').toUpperCase();
-  const fm = id === 'fm', atc = id === 'atc';
-  $('st-rate').parentElement.hidden = fm || atc;
+  const fm = id === 'fm', atc = id === 'atc', cell = id === 'cell';
+  $('st-rate').parentElement.hidden = fm || atc || cell;
   $('st-cnt').hidden = fm || atc;
   if (state.link[id] === false) {
     dot.className = 'dot lost';
@@ -227,8 +258,8 @@ function renderStatus() {
   const running = s?.state === 'running';
   setIcon($('btn-run'), running ? 'stop' : 'play');
   $('btn-run').dataset.tip = `${running ? 'Stop' : 'Start'} ${name}`;
-  $('st-cntk').textContent = id === 'ais' ? 'VSL' : 'AC';
-  $('st-cnt').dataset.tip = id === 'ais' ? 'Vessels tracked / with position' : 'Aircraft tracked / with position';
+  setTxt($('st-cntk'), id === 'ais' ? 'VSL' : cell ? 'CELLS' : id === 'iot' ? 'DEV' : 'AC');
+  $('st-cnt').dataset.tip = id === 'ais' ? 'Vessels tracked / with position' : cell ? 'Cells heard / carriers detected' : id === 'iot' ? 'Devices heard / marked as own' : 'Aircraft tracked / with position';
   const r = s?.receiver || {};
   const c = m.counts();
   if (fm) {
@@ -236,6 +267,15 @@ function renderStatus() {
     $('st-sig').textContent = s?.rssi_dbfs != null ? s.rssi_dbfs.toFixed(1) : '--';
     return;
   }
+  if (cell) {
+    $('st-freq').parentElement.dataset.tip = 'Tuner center frequency';
+    setTxt($('st-freq'), r.center_hz ? (r.center_hz / 1e6).toFixed(3) : '--');
+    setTxt($('st-ac'), `${c.n}/${c.pos}`);
+    setTxt($('st-sig'), r.iq_dbfs != null ? r.iq_dbfs.toFixed(1) : '--');
+    $('st-sig').parentElement.dataset.tip = 'IQ level (dBFS)';
+    return;
+  }
+  $('st-sig').parentElement.dataset.tip = 'Signal level (dBFS, uncalibrated)';
   if (atc) {
     const single = (s?.mode || 'single') === 'single';
     $('st-freq').textContent = single ? (s?.freq_hz ? s.label || chanName(s.freq_hz, s.spacing_khz) : '--') : (s?.center_hz ? (s.center_hz / 1e6).toFixed(3) : '--');
@@ -249,6 +289,8 @@ function renderStatus() {
   $('st-ac').textContent = `${c.n}/${c.pos}`;
   $('st-sig').textContent = r.signal_dbfs != null ? r.signal_dbfs.toFixed(1) : '--';
 }
+
+function setTxt(n, t) { if (n.textContent !== t) n.textContent = t; }
 
 function clock() {
   $('st-clock').textContent = new Date().toISOString().slice(11, 19);
@@ -284,6 +326,19 @@ async function liveInfo(id) {
     return `${n} ${id === 'adsb' ? 'aircraft' : 'vessels'} tracked`;
   }
   if (id === 'fm') { const s = state.snap.fm; return s?.freq_hz ? `tuned to ${(s.freq_hz / 1e6).toFixed(2)} MHz${s.rds?.ps?.trim() ? ' ' + s.rds.ps.trim() : ''}` : ''; }
+  if (id === 'cell') {
+    let s = state.snap.cell;
+    try { s = await api.get('api/cell/state'); } catch { /* use last (stream runs only on the CELL tab) */ }
+    if (!s) return '';
+    if (s.mode === 'scan' || s.scan?.running) return `scanning${s.scan?.band != null ? ' ' + String(s.scan.band).toUpperCase() : ''}`;
+    if (s.mode === 'monitor') return `monitoring a carrier, ${(s.cells || []).length} cells heard`;
+    return `${(s.cells || []).length} cells heard`;
+  }
+  if (id === 'iot') {
+    let s = state.snap.iot;
+    try { s = await api.get('api/iot/state'); } catch { /* use last (stream paused while hidden) */ }
+    return s ? `${s.stats?.devices ?? 0} devices heard` : '';
+  }
   if (id === 'atc') {
     let s = state.snap.atc;
     try { s = await api.get('api/atc/state'); } catch { /* use last (stream paused while hidden) */ }
@@ -299,11 +354,15 @@ function takeoverHint(id) {
   return `Starting ${MOD_NAME[id] || id} takes over ${devLabel(me.device)} from ${list.map((m) => MOD_NAME[m.id] || m.name).join(', ')}, which will stop.`;
 }
 
-// themed confirm modal; resolves true on SWITCH
-function askSwitch(title, html) {
+// themed confirm modal; resolves true on the OK button (default SWITCH).
+// opts: { ok: button label, icon, noAsk: show the "don't ask again" box }
+function askSwitch(title, html, { ok = 'SWITCH', icon: ic = 'refresh', noAsk = true } = {}) {
   const dlg = $('confirm');
   $('cf-title').textContent = title;
   $('cf-body').innerHTML = html;
+  $('cf-oklbl').textContent = ok;
+  setIcon($('cf-ok'), ic);
+  $('cf-noask').closest('label').hidden = !noAsk;
   $('cf-noask').checked = false;
   dlg.returnValue = '';
   dlg.showModal();
@@ -377,9 +436,12 @@ $('tabs').addEventListener('click', (e) => {
 
 async function loadModules() {
   try { state.modules = await api.get('api/modules'); } catch { return; /* backend down */ }
-  // AIS: stream only while the backend provides the module
-  if (isLive('ais') && !mods.ais.started) mods.ais.connect();
-  else if (!isLive('ais') && mods.ais.started) mods.ais.disconnect();
+  // AIS/CELL: stream only while the backend provides the module (CELL also
+  // only while its tab is shown, see Cell.syncStreams)
+  for (const id of MAP_STREAMED) {
+    if (isLive(id) && !mods[id].started) mods[id].connect();
+    else if (!isLive(id) && mods[id].started) mods[id].disconnect();
+  }
   for (const id of PAGE_IDS) {
     if (isLive(id) && !mods[id].started) mods[id].connect();
     else if (!isLive(id) && mods[id].started) mods[id].disconnect();
@@ -396,6 +458,7 @@ function applyConfig(cfg) {
   state.config = cfg;
   rfmap.setConfig(cfg);
   for (const id of PAGE_IDS) mods[id].onConfig();
+  mods.cell.onConfig();
   renderStatus();
 }
 
@@ -457,7 +520,7 @@ document.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
   const typing = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
   if (document.querySelector('dialog[open]')) return; // settings, confirm, ATC channel dialogs
-  if (e.key === 'Escape') { if (typing) e.target.blur(); active().select(null); airports.closeCard(); return; }
+  if (e.key === 'Escape') { if (typing) e.target.blur(); if (active().escape) active().escape(); else active().select(null); airports.closeCard(); return; }
   if (typing) return;
   if (isPage(state.active)) {
     // full-page modules own the keyboard (no map toggles like S = shared layers)
@@ -465,6 +528,11 @@ document.addEventListener('keydown', (e) => {
     if (active().onKey?.(e)) { e.preventDefault(); return; }
     if (e.key === 't' || e.key === 'T') toggleTheme();
     return;
+  }
+  // map modules with their own keys (CELL: Space, M, F, 1-4 filters) go first
+  if (active().onKey) {
+    if (e.key === ' ' && e.target.tagName === 'BUTTON') e.target.blur();
+    if (active().onKey(e)) { e.preventDefault(); return; }
   }
   switch (e.key) {
     case '/': e.preventDefault(); if (!prefs.get('panel')) prefs.set('panel', true); setView('list'); active().focusSearch(); break;
@@ -479,6 +547,8 @@ document.addEventListener('keydown', (e) => {
     case '2': if (isLive('ais')) setActive('ais'); break;
     case '3': if (isLive('fm')) setActive('fm'); break;
     case '4': if (isLive('atc')) setActive('atc'); break;
+    case '7': if (isLive('cell')) setActive('cell'); break;
+    case '6': if (isLive('iot')) setActive('iot'); break;
     default: return;
   }
 });

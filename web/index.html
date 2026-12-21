@@ -69,9 +69,11 @@
     <div class="pview" id="view-rx" data-view="rx" hidden></div>
    </div>
    <div class="mpanel" id="mp-ais" hidden></div>
+   <div class="mpanel" id="mp-cell" hidden></div>
   </aside>
   <section id="fmview" class="fmview" hidden></section>
   <section id="atcview" class="fmview atcview" hidden></section>
+  <section id="iotview" class="fmview iotview" hidden></section>
 </main>
 
 <dialog id="confirm" class="confirm">
@@ -80,7 +82,7 @@
     <div class="db"><div id="cf-body"></div>
       <label class="chk"><input type="checkbox" id="cf-noask"><span></span>DON'T ASK AGAIN (re-enable in Settings → Display)</label>
     </div>
-    <div class="df"><span class="sp"></span><button class="b" value="cancel" id="cf-cancel" autofocus>CANCEL</button><button class="b pri" value="switch" id="cf-ok"><svg><use href="icons/sprite.svg#i-refresh"/></svg>SWITCH</button></div>
+    <div class="df"><span class="sp"></span><button class="b" value="cancel" id="cf-cancel" autofocus>CANCEL</button><button class="b pri" value="switch" id="cf-ok"><svg><use href="icons/sprite.svg#i-refresh"/></svg><span id="cf-oklbl">SWITCH</span></button></div>
   </form>
 </dialog>
 
@@ -164,6 +166,60 @@
         <div class="row"><label class="chk"><input type="checkbox" name="atc_autostart"><span></span>START ON LAUNCH</label><label class="chk"><input type="checkbox" name="atc_record"><span></span>RECORD TRANSMISSIONS (WAV)</label></div>
         <p class="hint">Recording is stored locally in the data folder. Receiving is legal; don't publish recordings of others' communications.</p>
         <p class="hint">ATC uses the whole dongle: with one dongle, starting ATC stops the module using it (you are asked first). Gain auto = rfSuite auto-range (backs off while clipping). Channels are managed on the ATC page and kept when saving here.</p>
+      </fieldset>
+
+      <fieldset id="s-cell" hidden>
+        <legend><svg><use href="icons/sprite.svg#i-cell-tower"/></svg>CELLULAR SCANNER + TOWER DATABASE</legend>
+        <div class="row"><label class="w">SOURCE<select name="cell_source">
+          <option value="rtltcp">rtltcp: RTL-SDR via rtl_tcp</option>
+          <option value="sim">sim: synthetic LTE/NR cells (no hardware)</option>
+        </select></label></div>
+        <div class="row cell-sdr"><label class="w">DONGLE<select name="cell_device"></select></label></div>
+        <p class="hint cell-sdr" id="s-devhint-cell"></p>
+        <div class="row cell-sdr"><label>GAIN dB<input name="cell_gain" placeholder="auto"></label><label>PPM<input name="cell_ppm" type="number" step="1"></label></div>
+        <div class="row cell-sdr"><label class="chk warnchk"><input type="checkbox" name="cell_bias_tee"><span></span>BIAS-TEE: POWER ANTENNA/LNA (4.5 V)</label></div>
+        <p class="hint cell-sdr warnhint" id="s-btwarn-cell"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.</span></p>
+        <div class="row cbands"><span class="lbl">BANDS</span><label class="chk"><input type="checkbox" name="cell_b28"><span></span>B28 700</label><label class="chk"><input type="checkbox" name="cell_b20"><span></span>B20 800</label><label class="chk"><input type="checkbox" name="cell_b8"><span></span>B8 900</label></div>
+        <p class="hint">RTL-SDR v3 sees 700/800/900 MHz only. 5G at 3.5 GHz (n78) and LTE at 1800/2100/2600 MHz are out of range.</p>
+        <div class="row"><label class="chk"><input type="checkbox" name="cell_autostart"><span></span>START ON LAUNCH</label></div>
+        <div class="row"><label>OPENCELLID API TOKEN<input name="cell_token" type="password" autocomplete="off" spellcheck="false" placeholder="not set"></label><button type="button" class="b" id="s-ocid-clr" data-tip="Remove the saved token">CLEAR</button></div>
+        <p class="hint" id="s-ocid-tok"></p>
+        <div class="row"><span id="s-ocid">Tower DB: …</span><span class="bdg ct-syn" id="s-ocid-syn" hidden>SYNTHETIC</span><span class="sp"></span><span class="tipwrap" id="s-ocid-w"><button type="button" class="b" id="s-ocid-up"><svg><use href="icons/sprite.svg#i-download"/></svg>DOWNLOAD / UPDATE</button></span></div>
+        <p class="hint">Your token and the country code (240, Sweden) are sent to opencellid.org once to download the tower list; tower data is then used offline. A free token is available from opencellid.org. Downloading needs network access to be allowed (and saved) below. Tower data © OpenCelliD, CC BY-SA 4.0.</p>
+        <p class="hint">CELL uses the whole dongle: with one dongle, starting CELL stops the module using it (you are asked first).</p>
+      </fieldset>
+
+      <fieldset id="s-iot" hidden>
+        <legend><svg><use href="icons/sprite.svg#i-dashboard"/></svg>IOT / ISM SENSORS + METERS</legend>
+        <div class="row"><label class="w">SOURCE<select name="iot_source">
+          <option value="rtl433">rtl433: RTL-SDR via rtl_433 (200+ sensor protocols, wM-Bus)</option>
+          <option value="replay">replay: rtl_433 JSON lines file (no hardware)</option>
+          <option value="net">net: rtl_433 -F json over TCP (host:port) or udp:host:port</option>
+        </select></label></div>
+        <div class="row iot-net"><label class="w">ADDRESS<input name="iot_addr" placeholder="127.0.0.1:1433 or udp::1433"></label></div>
+        <div class="row iot-file"><label class="w">FILE<input name="iot_file" placeholder="testdata/iot-sample.jsonl"></label></div>
+        <div class="row iot-sdr"><label class="w">DONGLE<select name="iot_device"></select></label></div>
+        <p class="hint iot-sdr" id="s-devhint-iot"></p>
+        <div class="row iot-sdr"><label>GAIN dB<input name="iot_gain" placeholder="auto"></label><label>PPM<input name="iot_ppm" type="number" step="1"></label></div>
+        <div class="row iot-sdr"><label class="chk warnchk"><input type="checkbox" name="iot_bias_tee"><span></span>BIAS-TEE: POWER ANTENNA/LNA (4.5 V)</label></div>
+        <p class="hint iot-sdr warnhint" id="s-btwarn-iot"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.</span></p>
+        <div class="row iot-sdr"><label class="w">FREQUENCY<select name="iot_preset">
+          <option value="433">433.92 MHz: EU sensors (weather, thermometers, TPMS, remotes)</option>
+          <option value="868">868.95 MHz: Wireless M-Bus T1/C1 (water/heat meters)</option>
+          <option value="868s">868.3 MHz: EU sensors, wM-Bus mode S</option>
+          <option value="hop">hop 433.92 / 868.95 MHz</option>
+          <option value="915">915 MHz: US ISM</option>
+          <option value="345">345 MHz: US security sensors</option>
+          <option value="custom">custom frequencies (below)</option>
+        </select></label></div>
+        <div class="row iot-sdr"><label class="w">CUSTOM MHz<input name="iot_freqs" placeholder="433.92, 868.95" spellcheck="false"></label><label>HOP s<input name="iot_hop" type="number" min="5" max="3600" step="1"></label></div>
+        <div class="row"><label>FORGET AFTER min<input name="iot_expire" type="number" min="0" max="525600" step="10"></label><label class="chk"><input type="checkbox" name="iot_autostart"><span></span>START ON LAUNCH</label></div>
+        <p class="hint">Devices not heard for this long are removed (your own devices are kept; 0 = never).</p>
+        <div class="row"><span class="lbl">WIRELESS M-BUS METER KEYS</span><span class="sp"></span><button type="button" class="b" id="s-iot-addkey"><svg><use href="icons/sprite.svg#i-key"/></svg>ADD KEY</button></div>
+        <div id="s-iot-keys"></div>
+        <p class="hint warnhint"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only add keys for meters you own; decrypting others' meters is not allowed. Other meters are shown with header fields only (manufacturer, ID, type, signal).</span></p>
+        <p class="hint">Keys are stored in the config file, never shown again or logged, and only used for the meter ID they are entered for. Ask your utility or landlord for your meter's AES key (OMS security mode 5).</p>
+        <p class="hint">IoT uses the whole dongle: with one dongle, starting IoT stops the module using it (you are asked first). wM-Bus at 868.95 MHz uses 1.2 MS/s.</p>
       </fieldset>
 
       <fieldset>

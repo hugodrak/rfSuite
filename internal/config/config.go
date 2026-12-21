@@ -112,6 +112,24 @@ type ATC struct {
 	FreqOverride string `json:"-"`
 }
 
+// Cell is the cellular (LTE/5G NR) scanner.
+type Cell struct {
+	// rtltcp (rtl_tcp tuner, default) | sim (synthetic LTE/NR carriers, no hardware)
+	Source  string   `json:"source"`
+	Device  sdr.Spec `json:"device"`
+	BiasTee bool     `json:"bias_tee"`
+	// "auto" = rfSuite auto-range (lowers gain while clipping), "max", or dB
+	Gain  string   `json:"gain"`
+	PPM   int      `json:"ppm"`
+	Bands []string `json:"bands"` // downlink bands to sweep: B28, B20, B8
+	// OpenCellIDToken is the user's OpenCelliD API token (used only for the
+	// one-time tower DB download, with online.enabled). It is a registered
+	// secret: see secrets.go for the redaction convention.
+	OpenCellIDToken string `json:"opencellid_token"`
+	Autostart       bool   `json:"autostart"`
+	RateMS          int    `json:"rate_ms"` // UI stream interval
+}
+
 type Config struct {
 	Listen   string   `json:"listen"`
 	DataDir  string   `json:"data_dir"`
@@ -121,6 +139,8 @@ type Config struct {
 	AIS      AIS      `json:"ais"`
 	FM       FM       `json:"fm"`
 	ATC      ATC      `json:"atc"`
+	Cell     Cell     `json:"cell"`
+	IoT      IoT      `json:"iot"` // see iot.go
 }
 
 func Default() Config {
@@ -162,6 +182,14 @@ func Default() Config {
 				{FreqHz: 121_500_000, Name: "GUARD", SpacingKHz: 25},
 			},
 		},
+		Cell: Cell{
+			Source: "rtltcp",
+			Device: "0",
+			Gain:   "auto",
+			Bands:  []string{"B28", "B20", "B8"},
+			RateMS: 500,
+		},
+		IoT: DefaultIoT(),
 	}
 }
 

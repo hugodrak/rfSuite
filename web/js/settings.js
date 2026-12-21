@@ -2,10 +2,15 @@
 // hardware, online switches) plus browser-local display prefs.
 import { prefs } from './prefs.js';
 import { api } from './api.js';
+import { iotSettingsOpen, iotSettingsSave, iotAddKeyRow } from './modules/iot.js';
 
 const GEO_OFF_TIP = 'Disabled while online features are off: the browser location API may ask an online location service. Turn on ALLOW NETWORK ACCESS below to use it, or type the position / use the map center.';
 const GEO_ON_TIP = "Uses the browser's location API. Depending on the browser this may query an online location service.";
 const BT_WARN = 'Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.';
+const OCID_OFF_TIP = 'Turn on ALLOW NETWORK ACCESS below and SAVE to download the tower list.';
+const OCID_NOTOK_TIP = 'Enter your OpenCelliD API token and SAVE first.';
+const OCID_ON_TIP = 'Sends your token and MCC 240 to opencellid.org once, then stores the tower list for offline use.';
+const CELL_BANDS = [[28, 'B28'], [20, 'B20'], [8, 'B8']];
 
 // Per-module hardware sections. `p` is the form-field prefix.
 const HW = {
@@ -13,11 +18,13 @@ const HW = {
   ais: { p: 'ais_', net: ['nmea-udp', 'nmea-tcp'], sdr: ['rtlsdr'], defGain: '40.2' },
   fm: { p: 'fm_', net: [], sdr: ['rtltcp', 'rtlsdr'], defGain: 'auto' },
   atc: { p: 'atc_', net: [], sdr: ['rtltcp', 'rtlsdr'], defGain: 'auto' },
+  cell: { p: 'cell_', net: [], sdr: ['rtltcp', 'rtlsdr'], defGain: 'auto' },
+  iot: { p: 'iot_', net: ['net'], sdr: ['rtl433'], defGain: 'auto' },
 };
 const sfx = (mod) => (mod === 'adsb' ? '' : '-' + mod); // element id suffix
-const CLS = { adsb: 'src', ais: 'ais', fm: 'fm', atc: 'atc' }; // row class prefix
+const CLS = { adsb: 'src', ais: 'ais', fm: 'fm', atc: 'atc', cell: 'cell', iot: 'iot' }; // row class prefix
 
-const MOD_NAMES = { adsb: 'ADS-B', ais: 'AIS', fm: 'FM', atc: 'ATC', am: 'ATC', tv: 'DVB-T' };
+const MOD_NAMES = { adsb: 'ADS-B', ais: 'AIS', fm: 'FM', atc: 'ATC', am: 'ATC', tv: 'DVB-T', cell: 'CELL', iot: 'IoT' };
 
 // The device list offers a serial spec when the serial is unique among
 // attached dongles (stable across replugging), otherwise the index.
@@ -54,6 +61,22 @@ export class Settings {
       F[h.p + 'bias_tee'].addEventListener('change', () => this.syncBias(mod));
     }
     F.online.addEventListener('change', () => this.syncOnline());
+    document.getElementById('s-iot-addkey').addEventListener('click', () => iotAddKeyRow());
+    F.cell_token.addEventListener('input', () => this.syncOcid());
+    document.getElementById('s-ocid-clr').addEventListener('click', () => {
+      this.tokClear = true;
+      F.cell_token.value = '';
+      F.cell_token.placeholder = 'removed on SAVE';
+      this.syncOcid();
+    });
+    document.getElementById('s-ocid-up').addEventListener('click', async () => {
+      try {
+        const r = await fetch('api/cell/ocid/update', { method: 'POST' });
+        if (!r.ok) { this.err.textContent = 'Tower DB: ' + (await r.text()).trim(); return; }
+        this.err.textContent = '';
+      } catch (e) { this.err.textContent = 'Tower DB: ' + e.message; return; }
+      this.pollOcid();
+    });
     document.getElementById('s-center').addEventListener('click', () => {
       const c = getCenter();
       F.rlat.value = c.lat.toFixed(5);
@@ -95,6 +118,40 @@ export class Settings {
     } catch { el.textContent = 'Aircraft DB: unknown'; }
   }
 
+  async pollOcid() {
+    const el = document.getElementById('s-ocid');
+    clearTimeout(this.ocidT);
+    try {
+      const r = await fetch('api/cell/ocid', { cache: 'no-store' });
+      if (!r.ok) throw new Error(String(r.status));
+      const st = await r.json();
+      this.ocidBusy = !!st.updating;
+      el.textContent = st.updating ? 'Tower DB: downloading…'
+        : st.present ? `Tower DB: ${Number(st.records || 0).toLocaleString('en-US')} cells${st.updated ? ' · ' + new Date(typeof st.updated === 'number' ? st.updated : Date.parse(st.updated)).toISOString().slice(0, 10) : ''}`
+          : 'Tower DB: not installed';
+      if (st.error) el.textContent += ' · error: ' + st.error;
+      document.getElementById('s-ocid-syn').hidden = !st.synthetic;
+      if (st.updating && this.dlg.open) this.ocidT = setTimeout(() => this.pollOcid(), 1500);
+    } catch { el.textContent = 'Tower DB: unknown'; this.ocidBusy = false; }
+    this.syncOcid();
+  }
+
+  // DOWNLOAD/UPDATE: only with network access allowed (form + saved config)
+  // and a saved token; typing a new token needs a SAVE first
+  syncOcid() {
+    const F = this.F;
+    const savedOnline = !!this.getConfig()?.online?.enabled;
+    const online = savedOnline && F.online.checked;
+    const typed = F.cell_token.value.trim() !== '' || this.tokClear;
+    const ok = online && this.tokSaved && !typed && !this.ocidBusy;
+    const b = document.getElementById('s-ocid-up');
+    b.disabled = !ok;
+    document.getElementById('s-ocid-w').dataset.tip = !online ? OCID_OFF_TIP : !this.tokSaved || typed ? OCID_NOTOK_TIP : OCID_ON_TIP;
+    document.getElementById('s-ocid-tok').textContent = this.tokClear ? 'The saved token will be removed when you SAVE.'
+      : F.cell_token.value.trim() ? 'New token: stored in the config file when you SAVE.'
+        : this.tokSaved ? 'A token is saved (hidden). Type a new one to replace it.' : 'No token saved. A free token is available from opencellid.org.';
+  }
+
   open() {
     this.pollDB();
     const c = this.getConfig() || {};
@@ -109,6 +166,8 @@ export class Settings {
     document.getElementById('s-ais').hidden = !c.ais;
     document.getElementById('s-fm').hidden = !c.fm;
     document.getElementById('s-atc').hidden = !c.atc;
+    document.getElementById('s-cell').hidden = !c.cell;
+    document.getElementById('s-iot').hidden = !c.iot;
     const devs = this.loadDevices();
     for (const [mod, h] of Object.entries(HW)) {
       const a = c[mod];
@@ -133,6 +192,17 @@ export class Settings {
       F.fm_stereo.checked = c.fm.stereo !== false;
     }
     if (c.atc) F.atc_record.checked = !!c.atc.record;
+    iotSettingsOpen(F, c);
+    if (c.cell) {
+      const bl = Array.isArray(c.cell.bands) ? c.cell.bands.map((b) => parseInt(String(b).replace(/\D/g, ''), 10)) : [];
+      for (const [n] of CELL_BANDS) F['cell_b' + n].checked = !bl.length || bl.includes(n);
+      // the backend may return the token redacted: never show it, send it back unchanged
+      this.tokSaved = !!String(c.cell.opencellid_token ?? '').trim();
+      this.tokClear = false;
+      F.cell_token.value = '';
+      F.cell_token.placeholder = this.tokSaved ? 'saved (hidden)' : 'not set';
+      this.pollOcid();
+    }
     F.confirm_switch.checked = prefs.get('confirmSwitch') !== false;
     F.rate.value = c.adsb?.rate_ms || 1000;
     F.online.checked = !!o.enabled;
@@ -235,6 +305,7 @@ export class Settings {
     const geo = document.getElementById('s-geo');
     geo.disabled = !on;
     document.getElementById('s-geo-w').dataset.tip = on ? GEO_ON_TIP : GEO_OFF_TIP;
+    if (this.getConfig()?.cell) this.syncOcid();
   }
 
   async save() {
@@ -281,6 +352,18 @@ export class Settings {
       c.fm.stereo = F.fm_stereo.checked;
     }
     if (c.atc) c.atc.record = F.atc_record.checked;
+    if (c.cell) {
+      const sel = CELL_BANDS.filter(([n]) => F['cell_b' + n].checked);
+      if (!sel.length) { this.err.textContent = 'Cellular: select at least one band'; return; }
+      const cur = Array.isArray(c.cell.bands) && c.cell.bands.length ? c.cell.bands[0] : 'B28';
+      c.cell.bands = sel.map(([n, id]) => (typeof cur === 'number' ? n : id));
+      const tok = F.cell_token.value.trim();
+      if (tok) c.cell.opencellid_token = tok;
+      else if (this.tokClear) c.cell.opencellid_token = '';
+      // else: keep whatever GET /api/config returned (possibly a redaction marker)
+    }
+    const iotErr = iotSettingsSave(F, c);
+    if (iotErr) { this.err.textContent = iotErr; return; }
     c.adsb.rate_ms = Math.max(200, Math.min(10000, intOr(F.rate.value, 1000)));
     if (c.ais) c.ais.rate_ms = c.adsb.rate_ms;
     c.online = { enabled: F.online.checked, tiles: F.tiles.checked, enrich: F.enrich.checked };

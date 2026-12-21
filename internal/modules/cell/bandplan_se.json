@@ -1,0 +1,70 @@
+{
+  "country": "SE",
+  "compiled": "2026-12-21",
+  "notes": [
+    "Downlink ranges per 3GPP TS 36.101 / 38.101-1. Sweden uses 758-788 MHz of B28 (CEPT 2x30 MHz).",
+    "Frequency-block positions per operator could NOT be verified: pts.se (the Swedish regulator, PTS) serves a bot-protection page to automated clients and the Internet Archive was unavailable on 2026-12-21. Every block therefore has operator null and verified false; do not guess.",
+    "'holders' lists who uses spectrum in each band (from the Wikipedia LTE network list, which cites operator and GSA sources); it is shown as operator candidates, never as a carrier's operator.",
+    "MNC names from the Wikipedia MNC list for Sweden (ITU operational bulletins / PTS as national authority)."
+  ],
+  "sources": [
+    {"name": "Wikipedia: List of LTE networks in Europe (Sweden)", "url": "https://en.wikipedia.org/wiki/List_of_LTE_networks_in_Europe", "retrieved": "2026-12-21", "used_for": "band holders and bandwidths"},
+    {"name": "Wikipedia: Mobile network codes in ITU region 2xx (Europe), Sweden - SE", "url": "https://en.wikipedia.org/wiki/Mobile_network_codes_in_ITU_region_2xx_(Europe)", "retrieved": "2026-12-21", "used_for": "MCC 240 MNC list"},
+    {"name": "PTS sitemap (page titles only; pages blocked)", "url": "https://www.pts.se/sitemap.xml", "retrieved": "2026-12-21", "used_for": "title 'MCF får tillstånd i delar av 700 MHz-bandet' (MCF holds part of the 700 MHz band)"}
+  ],
+  "bands": [
+    {"band": "B28", "nr_band": "n28", "dl_lo_hz": 758000000, "dl_hi_hz": 788000000},
+    {"band": "B20", "dl_lo_hz": 791000000, "dl_hi_hz": 821000000},
+    {"band": "B8", "dl_lo_hz": 925000000, "dl_hi_hz": 960000000}
+  ],
+  "holders": {
+    "B28": [
+      {"operator": "Telia", "mnc": [1], "bw_mhz": 10, "rat": "NR", "note": "5G NR only"},
+      {"operator": "Net4Mobility (Tele2/Telenor)", "mnc": [7, 8, 24], "bw_mhz": 10, "rat": "LTE"},
+      {"operator": "MCF (Rakel G2)", "mnc": [59], "bw_mhz": null, "rat": "NR", "note": "part of the 700 MHz band; amount and position not verified"}
+    ],
+    "B20": [
+      {"operator": "3 (Hi3G Access)", "mnc": [2], "bw_mhz": 10, "rat": "LTE"},
+      {"operator": "Net4Mobility (Tele2/Telenor)", "mnc": [7, 8, 24], "bw_mhz": 10, "rat": "LTE"},
+      {"operator": "Telia", "mnc": [1], "bw_mhz": 10, "rat": "LTE"}
+    ],
+    "B8": [
+      {"operator": "Net4Mobility (Tele2/Telenor)", "mnc": [7, 8, 24], "bw_mhz": 5, "rat": "LTE", "note": "plus GSM (shut down Dec 2025 per the MNC list)"},
+      {"operator": "Telia", "mnc": [1], "bw_mhz": 10, "rat": "GSM"},
+      {"operator": "3 (Hi3G Access)", "mnc": [2], "bw_mhz": 5, "rat": "UMTS", "note": "UMTS shut down Dec 2025 per the MNC list"},
+      {"operator": "Trafikverket (GSM-R)", "mnc": [21], "bw_mhz": null, "rat": "GSM-R", "note": "GSM-R uses 921-925 MHz, just below B8 DL"}
+    ]
+  },
+  "assignments": [
+    {"band": "B28", "lo_hz": 758000000, "hi_hz": 768000000, "operator": null, "verified": false},
+    {"band": "B28", "lo_hz": 768000000, "hi_hz": 778000000, "operator": null, "verified": false},
+    {"band": "B28", "lo_hz": 778000000, "hi_hz": 788000000, "operator": null, "verified": false},
+    {"band": "B20", "lo_hz": 791000000, "hi_hz": 801000000, "operator": null, "verified": false},
+    {"band": "B20", "lo_hz": 801000000, "hi_hz": 811000000, "operator": null, "verified": false},
+    {"band": "B20", "lo_hz": 811000000, "hi_hz": 821000000, "operator": null, "verified": false},
+    {"band": "B8", "lo_hz": 925000000, "hi_hz": 960000000, "operator": null, "verified": false}
+  ],
+  "mnc": [
+    {"mcc": 240, "mnc": 1, "name": "Telia", "operator": "Telia Sverige AB"},
+    {"mcc": 240, "mnc": 2, "name": "3", "operator": "HI3G Access AB"},
+    {"mcc": 240, "mnc": 3, "name": "Net 1", "operator": "Teracom AB"},
+    {"mcc": 240, "mnc": 4, "name": "SWEDEN", "operator": "3G Infrastructure Services AB"},
+    {"mcc": 240, "mnc": 5, "name": "Sweden 3G", "operator": "Svenska UMTS-Nät AB"},
+    {"mcc": 240, "mnc": 6, "name": "Telenor", "operator": "Telenor Sverige AB"},
+    {"mcc": 240, "mnc": 7, "name": "Tele2", "operator": "Tele2 Sverige AB"},
+    {"mcc": 240, "mnc": 8, "name": "Telenor", "operator": "Telenor Sverige AB"},
+    {"mcc": 240, "mnc": 9, "name": "Com4", "operator": "Communication for Devices in Sweden AB"},
+    {"mcc": 240, "mnc": 10, "name": "Spring Mobil", "operator": "Tele2 Sverige AB"},
+    {"mcc": 240, "mnc": 11, "name": "GlobalCell", "operator": "GlobalCell EU Ltd."},
+    {"mcc": 240, "mnc": 12, "name": "Lycamobile", "operator": "Lycamobile Sweden Limited"},
+    {"mcc": 240, "mnc": 16, "name": "42 Telecom", "operator": "42 Telecom AB"},
+    {"mcc": 240, "mnc": 17, "name": "Gotanet", "operator": "Götalandsnätet AB"},
+    {"mcc": 240, "mnc": 20, "name": "Sierra Wireless", "operator": "Sierra Wireless Sweden AB"},
+    {"mcc": 240, "mnc": 21, "name": "MobiSir", "operator": "Trafikverket ICT (GSM-R)"},
+    {"mcc": 240, "mnc": 24, "name": "Net4Mobility", "operator": "Net4Mobility HB (Tele2/Telenor)"},
+    {"mcc": 240, "mnc": 27, "name": "GlobeTouch", "operator": "GlobeTouch AB"},
+    {"mcc": 240, "mnc": 38, "name": "Voxbone", "operator": "Voxbone mobile"},
+    {"mcc": 240, "mnc": 42, "name": "Telenor IoT", "operator": "Telenor Connexion AB"},
+    {"mcc": 240, "mnc": 59, "name": "Rakel G2", "operator": "MCF (Swedish Civil Defence and Resilience Agency)"}
+  ]
+}

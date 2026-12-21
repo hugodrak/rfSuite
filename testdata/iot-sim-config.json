@@ -1,0 +1,16 @@
+{
+  "listen": "127.0.0.1:8099",
+  "data_dir": "/tmp/rfsuite-iot-sim",
+  "adsb": { "source": "replay", "file": "testdata/adsb-sample.avr", "autostart": false },
+  "iot": {
+    "source": "replay",
+    "file": "testdata/iot-sample.jsonl",
+    "preset": "hop",
+    "autostart": true,
+    "rate_ms": 1000,
+    "expire_min": 360,
+    "meter_keys": [
+      { "id": "76543210", "key": "5A1E7E57C0FFEE00112233445566778F", "label": "Own cold water (simulator test key)" }
+    ]
+  }
+}

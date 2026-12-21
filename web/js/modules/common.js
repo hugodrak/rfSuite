@@ -14,9 +14,15 @@ export const country = (cc) => { if (!cc) return ''; try { return regionNames?.o
 
 // ---------- SSE ----------
 // Keeps one EventSource open, reconnecting after hard failures.
+// All links close on pagehide: on a reload the old document's streams would
+// otherwise hold their sockets for several seconds and, with the ~6
+// connections per host of HTTP/1.1, stall the new page's requests.
+const LINKS = new Set();
+addEventListener('pagehide', () => { for (const l of LINKS) l.close(); });
 export class Link {
   constructor(url, onData, onLink, tag) {
     this.url = url; this.onData = onData; this.onLink = onLink || (() => {}); this.tag = tag || url;
+    LINKS.add(this);
   }
   connect() {
     clearTimeout(this._retry);
@@ -38,7 +44,8 @@ export class Link {
 }
 
 // ---------- live table ----------
-// cols: [{ k, label, unit?: 'alt'|'spd'|'dist', cls?, w?, get(o) -> string }]
+// cols: [{ k, label, unit?: 'alt'|'spd'|'dist', cls?, w?, tip?, get(o) -> string,
+//          bar?(o) -> 0..1 (a level bar before the text, width set in place) }]
 // Rows are created once per object and only changed cells are touched.
 export class LiveTable {
   constructor({ table, empty, count, cols, key, sortPref, descKeys = [], sortVal, match, rowClass, onPick, noun }) {
@@ -47,8 +54,8 @@ export class LiveTable {
     this.tbody = table.querySelector('tbody') || table.appendChild(document.createElement('tbody'));
     let thead = table.querySelector('thead');
     if (!thead) { thead = document.createElement('thead'); table.prepend(thead); }
-    thead.innerHTML = '<tr>' + cols.map((c) => `<th data-k="${c.k}"${c.cls ? ` class="${c.cls}"` : ''}${c.w ? ` style="width:${c.w}"` : ''}>${c.label}${c.unit ? `<i class="u" data-u="${c.unit}"></i>` : ''}</th>`).join('') + '</tr>';
-    this.rowTpl = cols.map((c) => `<td${c.cls ? ` class="${c.cls}"` : ''}></td>`).join('');
+    thead.innerHTML = '<tr>' + cols.map((c) => `<th data-k="${c.k}"${c.cls ? ` class="${c.cls}"` : ''}${c.w ? ` style="width:${c.w}"` : ''}${c.tip ? ` data-tip="${esc(c.tip)}"` : ''}>${c.label}${c.unit ? `<i class="u" data-u="${c.unit}"></i>` : ''}</th>`).join('') + '</tr>';
+    this.rowTpl = cols.map((c) => `<td${c.cls ? ` class="${c.cls}"` : ''}>${c.bar ? '<span class="sbar"><i></i></span><span></span>' : ''}</td>`).join('');
     this.rows = new Map();
     this.order = '';
     this.sel = null;
@@ -66,7 +73,7 @@ export class LiveTable {
       this.order = '';
       this.render(this.items, true);
     });
-    prefs.on('units', () => { this.order = ''; this.rows.forEach((r) => { r.v = []; }); if (this.items) this.render(this.items, true); });
+    prefs.on('units', () => { this.order = ''; this.rows.forEach((r) => { r.v = []; r.b = []; }); if (this.items) this.render(this.items, true); });
     this.updateHeaders();
   }
 
@@ -115,12 +122,21 @@ export class LiveTable {
         const tr = document.createElement('tr');
         tr.dataset.id = id;
         tr.innerHTML = this.rowTpl;
-        r = { tr, td: [...tr.children], v: [], cls: '' };
+        r = { tr, td: [...tr.children], v: [], b: [], cls: '' };
+        // bar columns: write into the text span and the bar's <i>
+        r.tx = r.td.map((td, i) => (this.cols[i].bar ? td.lastChild : td));
+        r.bi = r.td.map((td, i) => (this.cols[i].bar ? td.querySelector('i') : null));
         this.rows.set(id, r);
       }
       for (let i = 0; i < this.cols.length; i++) {
-        const v = this.cols[i].get(o);
-        if (r.v[i] !== v) { r.v[i] = v; r.td[i].textContent = v; }
+        const c = this.cols[i];
+        const v = c.get(o);
+        if (r.v[i] !== v) { r.v[i] = v; r.tx[i].textContent = v; }
+        if (c.bar) {
+          const f = c.bar(o);
+          const w = f == null || !isFinite(f) ? '0%' : (Math.max(0, Math.min(1, f)) * 100).toFixed(0) + '%';
+          if (r.b[i] !== w) { r.b[i] = w; r.bi[i].style.width = w; }
+        }
       }
       const cls = (this.rowClass(o) + (id === this.sel ? ' sel' : '')).trim();
       if (cls !== r.cls) { r.cls = cls; r.tr.className = cls; }
@@ -133,8 +149,8 @@ export class LiveTable {
     }
     this.list = list;
     this.empty.hidden = list.length > 0;
-    this.empty.textContent = items.size ? 'No matches' : `No ${this.noun}`;
-    this.count.textContent = list.length === items.size ? String(items.size) : `${list.length}/${items.size}`;
+    setText(this.empty, items.size ? 'No matches' : `No ${this.noun}`);
+    setText(this.count, list.length === items.size ? String(items.size) : `${list.length}/${items.size}`);
   }
 }
 

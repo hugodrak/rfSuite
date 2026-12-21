@@ -542,3 +542,140 @@ dialog.atc-dlg { width: min(940px, 96vw); }
   .atc-fq { font-size: 24px; }
   .ap-body { grid-template-columns: 1fr; height: 60vh; }
 }
+
+/* ---------- CELL: LTE/5G scanner + tower map ---------- */
+body.pagemod #celltools, body.pagemod .cellcard { display: none !important; }
+#celltools { position: absolute; left: 42px; top: 8px; z-index: 900; display: flex; flex-direction: column; gap: 3px; padding: 4px 6px; background: var(--bg); border: 1px solid var(--line2); max-width: calc(100% - 520px); min-width: 300px; }
+body.nopanel #celltools { max-width: calc(100% - 90px); }
+.ct-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.ct-k { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; letter-spacing: .5px; color: var(--fg2); margin-right: 4px; }
+.ct-k svg { width: 11px; height: 11px; color: var(--acc); }
+.ct-b { height: 20px; padding: 0 7px; font-size: 10px; letter-spacing: .5px; border: 1px solid var(--line2); color: var(--dim); }
+.ct-b:hover { color: var(--fg); border-color: var(--fg2); }
+.ct-b.on { color: var(--acc); border-color: var(--acc); background: var(--acc2); }
+.ct-n { font-size: 10px; margin-left: 4px; white-space: nowrap; }
+.ct-op { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 5px 0 2px; font-size: 9px; letter-spacing: .4px; color: var(--fg2); border: 1px solid transparent; }
+.ct-op:hover { border-color: var(--line2); color: var(--fg); }
+.ct-op canvas { width: 14px; height: 14px; }
+.ct-op.off { opacity: .35; text-decoration: line-through; }
+.ct-db { font-size: 10px; }
+.bdg.ct-syn { color: var(--warn); border-color: var(--warn); margin-left: 4px; }
+.cellcard { width: 340px; }
+.cellcard .dt-h > svg { color: var(--acc); }
+.cc-ops { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 2px 0 4px; }
+.cc-op { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); }
+.cc-op canvas { width: 14px; height: 14px; }
+.cc-rad { display: flex; gap: 4px; margin-bottom: 6px; }
+.cc-rad .tg { font-size: 10px; border: 1px solid var(--line2); color: var(--fg2); padding: 0 4px; }
+.cc-cand { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; padding: 4px 6px; border: 1px solid var(--acc); color: var(--acc); font-size: 10px; line-height: 1.4; }
+.cc-cand svg { width: 11px; height: 11px; flex: none; margin-top: 1px; }
+.cc-tw { max-height: 170px; overflow: auto; margin-top: 6px; }
+.cc-t th { position: sticky; top: 0; }
+.cc-attr { font-size: 9px; margin-top: 5px; }
+
+#mp-cell .cl-ctl { flex: none; display: flex; flex-direction: column; gap: 5px; padding: 6px; border-bottom: 1px solid var(--line2); background: var(--bg2); }
+.cl-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cl-row .sp { flex: 1; }
+.cl-row > .b { height: 26px; }
+.cl-row .b.on { color: var(--acc); border-color: var(--acc); background: var(--acc2); }
+.cl-selc { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--fg); }
+.cl-st { font-size: 10px; min-width: 0; white-space: nowrap; }
+.cl-band.chk { flex: none; min-width: 0; font-size: 10px; padding: 0; gap: 4px; }
+.cl-band.chk span { width: 11px; height: 11px; }
+.cl-prog { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--fg2); }
+.cl-prog .bar { flex: 1; height: 5px; background: var(--bg3); position: relative; min-width: 40px; }
+.cl-prog .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--acc); }
+.cl-take { font-size: 10px; white-space: normal; }
+.cl-hw { display: flex; align-items: flex-start; gap: 5px; font-size: 10px; color: var(--dim); line-height: 1.35; }
+.cl-hw svg { width: 10px; height: 10px; flex: none; margin-top: 2px; color: var(--fg2); }
+.cl-t td.cl-rat, .cl-ct td.cl-rat { font-size: 10px; color: var(--fg2); }
+.cl-t tr.nr td.cl-rat, .cl-ct tr.nr td.cl-rat { color: var(--acc); font-weight: 700; }
+td.cl-rsrp .sbar { width: 34px; }
+.cl-t tr.mon td:first-child, .cl-ct tr.mon td:first-child { box-shadow: inset 2px 0 0 var(--acc); }
+td.cl-monc { color: var(--acc); font-size: 9px; }
+.cl-cand { flex: none; border-bottom: 1px solid var(--line2); background: var(--bg2); padding: 0 0 4px; }
+.cl-ch { display: flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 10px; letter-spacing: .5px; color: var(--fg2); white-space: nowrap; overflow: hidden; }
+.cl-ch > svg { width: 11px; height: 11px; color: var(--acc); flex: none; }
+.cl-ch .mut { overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; }
+.cl-info { display: inline-flex; cursor: help; color: var(--fg2); }
+.cl-info svg { width: 11px; height: 11px; }
+.cl-cl { max-height: 128px; overflow: auto; }
+.cl-cr { display: grid; grid-template-columns: 26px 62px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 6px; padding: 2px 8px; cursor: pointer; border-top: 1px solid var(--line); }
+.cl-cr b { grid-row: span 2; align-self: center; color: var(--acc); font-weight: normal; }
+.cl-cr .d { color: var(--fg); }
+.cl-cr .o { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-cr .mut { grid-column: 2 / 4; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-cr:hover { background: var(--bgh); }
+.cl-cn { padding: 3px 8px; font-size: 10px; }
+.cl-bh { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); font-size: 10px; }
+.cl-bh .k { display: inline-flex; align-items: center; gap: 5px; letter-spacing: .5px; color: var(--fg2); }
+.cl-bh .k svg { width: 11px; height: 11px; }
+canvas.cl-chart { flex: none; display: block; width: 100%; height: 190px; cursor: crosshair; border-bottom: 1px solid var(--line); }
+.tw.cl-ctw { flex: 0 1 auto; max-height: 132px; min-height: 60px; }
+.cl-spec { flex: 1 1 0; min-height: 150px; border-top: 1px solid var(--line2); }
+.cl-spec .fm-off { font-size: 11px; }
+.cl-spec .fm-off > div:first-child { font-size: 12px; }
+.pview.cl-rx { overflow: auto; padding: 8px; gap: 8px; }
+.cl-ppm { display: flex; align-items: baseline; gap: 10px; padding: 8px 6px 2px; }
+.cl-ppmv { font-size: 24px; font-weight: 700; color: var(--acc); }
+.cl-pad { padding: 0 6px; margin: 6px 0; }
+.cl-apply { display: flex; align-items: center; gap: 8px; font-size: 10px; }
+.cl-log { max-height: 260px; }
+.rx-sec h3 .bdg { margin-left: auto; }
+.row > .lbl { font-size: 10px; color: var(--fg2); letter-spacing: .5px; align-self: center; }
+.row.cbands { align-items: center; }
+.row.cbands .chk { flex: none; min-width: 0; margin-right: 12px; }
+.cl-row > .b { flex: none; white-space: nowrap; }
+.cl-t td, .cl-ct td { padding: 2px 3px; }
+.cl-t th, .cl-ct th { padding: 4px 3px; }
+
+/* ---------- IoT / ISM sensors (full-page module) ---------- */
+.iot-main { overflow: hidden; }
+.iot-preset { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: .5px; color: var(--fg2); }
+.iot-stats { flex: none; display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--bg2); }
+.iot-stats .k { font-size: 10px; letter-spacing: .5px; color: var(--dim); margin-right: 6px; }
+.iot-filter { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.iot-filter .search { flex: 0 1 240px; }
+.iot-chip { padding: 2px 7px; font-size: 10px; }
+.iot-chip.on { color: var(--acc); border-color: var(--acc); background: var(--acc2); }
+.iot-chip .mut { margin-left: 2px; }
+.iot-tw { flex: 1 1 0; }
+.iot-t tr.iot-grp td { background: var(--bg3); color: var(--fg2); font-size: 10px; letter-spacing: .5px; padding: 3px 6px; cursor: default; }
+.iot-t tr.iot-grp td svg { width: 11px; height: 11px; vertical-align: -2px; margin-right: 6px; }
+.iot-t tr.iot-grp td .mut { margin-left: 8px; }
+.iot-t tr.iot-grp:hover { background: none; }
+.iot-t tr.mine td:nth-child(3) { color: var(--acc); }
+.iot-t tr.blow td:nth-child(5) { color: var(--err); }
+.iot-side { width: 100%; }
+.iot-dbody { padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 8px; }
+.iot-dbody .empty { padding: 16px 0; }
+.iot-dbody .dt-h { margin-bottom: 0; }
+.iot-own { display: flex; align-items: flex-end; gap: 8px; }
+.iot-own .b.on { color: var(--acc); border-color: var(--acc); background: var(--acc2); }
+.iot-lbl { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 9px; letter-spacing: .5px; color: var(--dim); }
+.iot-meter { border: 1px solid var(--line); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.iot-mh { display: flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: .5px; color: var(--fg2); }
+.iot-mh svg { width: 11px; height: 11px; }
+.iot-mv td { padding: 1px 4px; }
+.iot-mv tr { cursor: default; }
+.iot-sparks { display: flex; flex-direction: column; gap: 4px; }
+.iot-sparks > .b { align-self: flex-start; }
+.iot-sp { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.iot-sp .k { font-size: 9px; letter-spacing: .5px; color: var(--dim); text-transform: uppercase; }
+.iot-sp canvas { grid-column: 1 / -1; width: 100%; height: 34px; display: block; background: var(--bg); border: 1px solid var(--line); }
+.iot-h4 { margin: 0; font-size: 9px; font-weight: normal; letter-spacing: .5px; color: var(--dim); border-top: 1px solid var(--line); padding-top: 6px; }
+.iot-pl .v { color: var(--fg2); }
+.iot-evsec { flex: 1 1 0; min-height: 140px; display: flex; flex-direction: column; }
+.iot-evs { flex: 1; overflow: auto; font-size: 11px; }
+.iot-ev { display: grid; grid-template-columns: 58px minmax(0, 1.1fr) minmax(0, .7fr) minmax(0, 1.2fr) 40px; gap: 6px; padding: 1px 6px; border-bottom: 1px solid var(--line); cursor: pointer; white-space: nowrap; }
+.iot-ev > span { overflow: hidden; text-overflow: ellipsis; }
+.iot-ev:hover { background: var(--bgh); }
+.iot-ev .em { color: var(--fg); }
+.iot-ev .et { color: var(--fg2); }
+.iot-ev.m .em { color: var(--acc); }
+.iot-rx { padding: 6px 8px; }
+.iot-krow { align-items: flex-end; }
+.iot-krow .ib { margin-bottom: 1px; }
+.cl-apply .b { flex: none; white-space: nowrap; }
+.cl-rx .rx-g .w3 { grid-column: 1 / -1; }
+.cl-rx .rx-g .w3 .v { white-space: normal; font-size: 11px; }

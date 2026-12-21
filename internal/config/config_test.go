@@ -83,3 +83,25 @@ func TestLegacyDeviceInt(t *testing.T) {
 		t.Fatal("bias-tee must default off")
 	}
 }
+
+func TestSecretsRedaction(t *testing.T) {
+	stored := Default()
+	stored.Cell.OpenCellIDToken = "pk.secret"
+	r := Redacted(stored)
+	if r.Cell.OpenCellIDToken != RedactedToken || stored.Cell.OpenCellIDToken != "pk.secret" {
+		t.Fatalf("redact: %q / %q", r.Cell.OpenCellIDToken, stored.Cell.OpenCellIDToken)
+	}
+	next := r
+	RestoreSecrets(stored, &next)
+	if next.Cell.OpenCellIDToken != "pk.secret" {
+		t.Fatalf("restore: %q", next.Cell.OpenCellIDToken)
+	}
+	next.Cell.OpenCellIDToken = ""
+	RestoreSecrets(stored, &next)
+	if next.Cell.OpenCellIDToken != "" {
+		t.Fatal("clearing a secret must work")
+	}
+	if Redacted(Default()).Cell.OpenCellIDToken != "" {
+		t.Fatal("empty secret must stay empty")
+	}
+}

@@ -50,7 +50,7 @@ func (s *Server) Handler() http.Handler {
 		core.WriteJSON(w, s.Reg.List())
 	})
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
-		core.WriteJSON(w, s.Config.Get())
+		core.WriteJSON(w, config.Redacted(s.Config.Get())) // secrets masked, see config/secrets.go
 	})
 	mux.HandleFunc("PUT /api/config", func(w http.ResponseWriter, r *http.Request) {
 		var next config.Config
@@ -59,9 +59,11 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		prev := s.Config.Get()
+		config.RestoreSecrets(prev, &next) // RedactedToken keeps the stored secret
 		err := s.Config.Update(func(c *config.Config) {
 			listen, dataDir := c.Listen, c.DataDir // not editable from UI
-			keepFM, keepATC := c.FM, c.ATC
+			keepFM, keepATC, keepCell := c.FM, c.ATC, c.Cell
+			keepIoT := c.IoT
 			*c = next
 			c.Listen, c.DataDir = listen, dataDir
 			if next.FM.Source == "" { // body without an fm section: keep it
@@ -74,6 +76,14 @@ func (s *Server) Handler() http.Handler {
 			c.ATC.FreqHz = keepATC.FreqHz // owned by POST /api/atc/tune
 			if next.ATC.Channels == nil { // owned by PUT /api/atc/channels when omitted
 				c.ATC.Channels = keepATC.Channels
+			}
+			if next.IoT.Source == "" { // body without an iot section: keep it
+				c.IoT = keepIoT
+			}
+			if next.Cell.Source == "" { // body without a cell section: keep it
+				c.Cell = keepCell
+			} else if next.Cell.Bands == nil {
+				c.Cell.Bands = keepCell.Bands
 			}
 		})
 		if err != nil {
@@ -130,7 +140,28 @@ func (s *Server) Handler() http.Handler {
 				}
 			}
 		}
-		core.WriteJSON(w, s.Config.Get())
+		// restart the cellular scanner if its tuner settings changed (gain,
+		// ppm and bands are applied live by the module)
+		if nc := s.Config.Get().Cell; prev.Cell.Source != nc.Source ||
+			sdr.Normalize(string(prev.Cell.Device)) != sdr.Normalize(string(nc.Device)) ||
+			prev.Cell.BiasTee != nc.BiasTee {
+			for _, m := range s.Reg.List() {
+				if m.ID == "cell" && m.State == core.StateRunning {
+					_ = s.Reg.Stop("cell")
+					_ = s.Reg.Start("cell")
+				}
+			}
+		}
+		// restart IoT if its receiver settings changed (meter keys apply live)
+		if config.IoTNeedsRestart(prev.IoT, s.Config.Get().IoT) {
+			for _, m := range s.Reg.List() {
+				if m.ID == "iot" && m.State == core.StateRunning {
+					_ = s.Reg.Stop("iot")
+					_ = s.Reg.Start("iot")
+				}
+			}
+		}
+		core.WriteJSON(w, config.Redacted(s.Config.Get()))
 	})
 	mux.HandleFunc("GET /api/acdb", func(w http.ResponseWriter, r *http.Request) {
 		core.WriteJSON(w, s.Meta.Status())
