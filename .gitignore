@@ -1,0 +1,46 @@
+# Build output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+*.coverprofile
+
+# Runtime data (downloaded DBs, caches, recordings)
+/data/
+*.iq
+*.cu8
+*.cs8
+*.raw
+*.wav
+*.bin
+*.log
+*.tmp
+
+# Local config and secrets (API tokens, meter keys)
+rfsuite.json
+rfsuite.json.*
+.env
+.env.*
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node tooling (not used by the app, only for ad-hoc scripts)
+node_modules/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json

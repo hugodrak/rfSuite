@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>rfSuite</title>
+<link rel="icon" href="data:,">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('rf.theme')==='"red"'?'red':'dark'}catch(e){}</script>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header id="bar">
+  <div class="logo"><svg class="i"><use href="icons/sprite.svg#i-satellite"/></svg><span>rf</span><b>Suite</b></div>
+  <nav id="tabs" aria-label="Modules"></nav>
+  <div id="status">
+    <span class="st" id="st-src" data-tip="Source state"><i class="dot"></i><span id="st-src-txt">--</span></span>
+    <button class="ib sm" id="btn-run" data-tip="Start / stop"><svg><use href="icons/sprite.svg#i-stop"/></svg></button>
+    <span class="st" data-tip="Tuned frequency"><span class="k">MHz</span><span id="st-freq">--</span></span>
+    <span class="st" data-tip="Messages per second"><span class="k">MSG/S</span><span id="st-rate">0</span></span>
+    <span class="st" id="st-cnt" data-tip="Aircraft tracked / with position"><span class="k" id="st-cntk">AC</span><span id="st-ac">0/0</span></span>
+    <span class="st" data-tip="Signal level (dBFS, uncalibrated)"><span class="k">SIG</span><span id="st-sig">--</span></span>
+    <span class="st"><span class="k">UTC</span><span id="st-clock">--:--:--</span></span>
+  </div>
+  <div class="tools">
+    <button class="ib" id="btn-apt" data-tip="Airports and runways (R)"><svg><use href="icons/sprite.svg#i-map-marker"/></svg></button>
+    <button class="ib" id="btn-share" data-tip="Shared layers: keep aircraft and vessels on the map together (S)"><svg><use href="icons/sprite.svg#i-layers"/></svg></button>
+    <button class="ib" id="btn-labels" data-tip="Labels (L)"><svg><use href="icons/sprite.svg#i-tag"/></svg></button>
+    <button class="ib" id="btn-trails" data-tip="Show all trails (A)"><svg><use href="icons/sprite.svg#i-path"/></svg></button>
+    <button class="ib" id="btn-cov" data-tip="Coverage polygon (C)"><svg><use href="icons/sprite.svg#i-target"/></svg></button>
+    <button class="ib" id="btn-theme" data-tip="Theme: dark / red night-vision (T)"><svg><use href="icons/sprite.svg#i-moon"/></svg></button>
+    <button class="ib" id="btn-settings" data-tip="Settings"><svg><use href="icons/sprite.svg#i-cog"/></svg></button>
+    <button class="ib" id="btn-panel" data-tip="Toggle side panel (P)"><svg><use href="icons/sprite.svg#i-menu-open"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <div id="map" tabindex="-1"></div>
+  <div id="maptools">
+    <button class="ib" id="btn-locate" data-tip="Center on receiver"><svg><use href="icons/sprite.svg#i-locate"/></svg></button>
+    <button class="ib" id="btn-fit" data-tip="Fit all"><svg><use href="icons/sprite.svg#i-airplane"/></svg></button>
+  </div>
+  <div id="banner" hidden></div>
+  <div id="aptcard" class="mapcard" hidden></div>
+
+  <aside id="panel">
+   <div class="mpanel" id="mp-adsb">
+    <div class="ptabs">
+      <button class="ptab on" data-view="list"><svg><use href="icons/sprite.svg#i-airplane"/></svg>AIRCRAFT <span id="ac-count" class="mut">0</span></button>
+      <button class="ptab" data-view="rx"><svg><use href="icons/sprite.svg#i-pulse"/></svg>RX</button>
+    </div>
+
+    <div class="pview" id="view-list" data-view="list">
+      <div class="ph">
+        <label class="search"><svg><use href="icons/sprite.svg#i-search"/></svg><input id="q" type="search" placeholder="callsign hex sqk reg type  ( / )" autocomplete="off" spellcheck="false"></label>
+        <button class="ib" id="btn-posonly" data-tip="Only aircraft with position"><svg><use href="icons/sprite.svg#i-filter"/></svg></button>
+        <button class="ib" id="btn-rssicol" data-tip="Show RSSI column"><svg><use href="icons/sprite.svg#i-signal-search"/></svg></button>
+      </div>
+      <section id="detail" class="detail" hidden></section>
+      <div class="tw">
+        <table id="actable">
+          <tbody></tbody>
+        </table>
+        <div id="empty" class="empty">No aircraft</div>
+      </div>
+    </div>
+
+    <div class="pview" id="view-rx" data-view="rx" hidden></div>
+   </div>
+   <div class="mpanel" id="mp-ais" hidden></div>
+  </aside>
+  <section id="fmview" class="fmview" hidden></section>
+  <section id="atcview" class="fmview atcview" hidden></section>
+</main>
+
+<dialog id="confirm" class="confirm">
+  <form method="dialog">
+    <div class="dh"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span id="cf-title">SWITCH DONGLE?</span><span class="sp"></span><button class="ib" value="cancel" data-tip="Cancel (Esc)"><svg><use href="icons/sprite.svg#i-cross"/></svg></button></div>
+    <div class="db"><div id="cf-body"></div>
+      <label class="chk"><input type="checkbox" id="cf-noask"><span></span>DON'T ASK AGAIN (re-enable in Settings → Display)</label>
+    </div>
+    <div class="df"><span class="sp"></span><button class="b" value="cancel" id="cf-cancel" autofocus>CANCEL</button><button class="b pri" value="switch" id="cf-ok"><svg><use href="icons/sprite.svg#i-refresh"/></svg>SWITCH</button></div>
+  </form>
+</dialog>
+
+<dialog id="settings">
+  <form method="dialog" id="sform" autocomplete="off">
+    <div class="dh"><svg><use href="icons/sprite.svg#i-cog"/></svg>SETTINGS<span class="sp"></span><button class="ib" value="cancel" data-tip="Close (Esc)"><svg><use href="icons/sprite.svg#i-cross"/></svg></button></div>
+    <div class="db">
+      <fieldset>
+        <legend><svg><use href="icons/sprite.svg#i-geolocation"/></svg>RECEIVER POSITION</legend>
+        <div class="row"><label>LAT<input name="rlat" type="number" step="any" min="-90" max="90" placeholder="59.6500"></label><label>LON<input name="rlon" type="number" step="any" min="-180" max="180" placeholder="17.9200"></label></div>
+        <div class="row btns"><button type="button" id="s-center" class="b"><svg><use href="icons/sprite.svg#i-map"/></svg>USE MAP CENTER</button><span class="tipwrap" id="s-geo-w"><button type="button" id="s-geo" class="b"><svg><use href="icons/sprite.svg#i-locate"/></svg>BROWSER GEOLOCATION</button></span><button type="button" id="s-clear" class="b"><svg><use href="icons/sprite.svg#i-cross"/></svg>CLEAR</button></div>
+        <p class="hint">Enables range rings (50/100/150/200 NM), distance column and coverage plot.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend><svg><use href="icons/sprite.svg#i-airplane"/></svg>ADS-B SOURCE + HARDWARE</legend>
+        <div class="row"><label class="w">SOURCE<select name="source">
+          <option value="rtlsdr">rtlsdr: RTL-SDR, built-in demodulator</option>
+          <option value="rtl_adsb">rtl_adsb: RTL-SDR via rtl_adsb tool</option>
+          <option value="avr">avr: TCP raw AVR (e.g. :30002)</option>
+          <option value="beast">beast: TCP Beast binary (e.g. :30005)</option>
+          <option value="replay">replay: recorded file</option>
+        </select></label></div>
+        <div class="row src-net"><label class="w">ADDRESS host:port<input name="addr" placeholder="127.0.0.1:30002"></label></div>
+        <div class="row src-file"><label class="w">FILE<input name="file" placeholder="testdata/adsb-sample.avr"></label></div>
+        <div class="row src-sdr"><label class="w">DONGLE<select name="device"></select></label></div>
+        <p class="hint src-sdr" id="s-devhint"></p>
+        <div class="row src-sdr"><label>GAIN dB<input name="gain" placeholder="auto"></label><label>PPM<input name="ppm" type="number" step="1"></label></div>
+        <div class="row src-sdr"><label class="chk warnchk"><input type="checkbox" name="bias_tee"><span></span>BIAS-TEE: POWER ANTENNA/LNA (4.5 V)</label></div>
+        <p class="hint src-sdr warnhint" id="s-btwarn"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.</span></p>
+        <div class="row"><label class="chk"><input type="checkbox" name="autostart"><span></span>START ON LAUNCH</label><label>UI RATE ms<input name="rate" type="number" min="200" max="10000" step="100"></label></div>
+        <p class="hint" id="s-tools"></p>
+      </fieldset>
+
+      <fieldset id="s-ais" hidden>
+        <legend><svg><use href="icons/sprite.svg#i-ship"/></svg>AIS SOURCE + HARDWARE</legend>
+        <div class="row"><label class="w">SOURCE<select name="ais_source">
+          <option value="rtlsdr">rtlsdr: RTL-SDR, built-in demodulator</option>
+          <option value="nmea-udp">nmea-udp: listen for NMEA (e.g. AIS-catcher)</option>
+          <option value="nmea-tcp">nmea-tcp: connect to an NMEA feed</option>
+          <option value="replay">replay: recorded NMEA file</option>
+        </select></label></div>
+        <div class="row ais-net"><label class="w">ADDRESS host:port<input name="ais_addr" placeholder="127.0.0.1:10110"></label></div>
+        <div class="row ais-file"><label class="w">FILE<input name="ais_file" placeholder="testdata/ais-sample.nmea"></label></div>
+        <div class="row ais-sdr"><label class="w">DONGLE<select name="ais_device"></select></label></div>
+        <p class="hint ais-sdr" id="s-devhint-ais"></p>
+        <div class="row ais-sdr"><label>GAIN dB<input name="ais_gain"></label><label>PPM<input name="ais_ppm" type="number" step="1"></label></div>
+        <div class="row ais-sdr"><label class="chk warnchk"><input type="checkbox" name="ais_bias_tee"><span></span>BIAS-TEE: POWER ANTENNA/LNA (4.5 V)</label></div>
+        <p class="hint ais-sdr warnhint" id="s-btwarn-ais"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.</span></p>
+        <div class="row"><label class="chk"><input type="checkbox" name="ais_autostart"><span></span>START ON LAUNCH</label></div>
+        <p class="hint">With one dongle, starting AIS stops ADS-B (and the other way round). With two, pick a different dongle for each.</p>
+      </fieldset>
+
+      <fieldset id="s-fm" hidden>
+        <legend><svg><use href="icons/sprite.svg#i-feed"/></svg>FM RADIO SOURCE + HARDWARE</legend>
+        <div class="row"><label class="w">SOURCE<select name="fm_source">
+          <option value="rtltcp">rtltcp: RTL-SDR via rtl_tcp (instant retune)</option>
+          <option value="sim">sim: synthetic stations (no hardware)</option>
+        </select></label></div>
+        <div class="row fm-sdr"><label class="w">DONGLE<select name="fm_device"></select></label></div>
+        <p class="hint fm-sdr" id="s-devhint-fm"></p>
+        <div class="row fm-sdr"><label>GAIN dB<input name="fm_gain" placeholder="auto"></label><label>PPM<input name="fm_ppm" type="number" step="1"></label></div>
+        <div class="row fm-sdr"><label class="chk warnchk"><input type="checkbox" name="fm_bias_tee"><span></span>BIAS-TEE: POWER ANTENNA/LNA (4.5 V)</label></div>
+        <p class="hint fm-sdr warnhint" id="s-btwarn-fm"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.</span></p>
+        <div class="row"><label>DE-EMPHASIS<select name="fm_deemph"><option value="50">50 µs (Europe, Asia)</option><option value="75">75 µs (Americas, Korea)</option></select></label><label class="chk"><input type="checkbox" name="fm_stereo"><span></span>STEREO DECODING</label></div>
+        <div class="row"><label class="chk"><input type="checkbox" name="fm_autostart"><span></span>START ON LAUNCH</label></div>
+        <p class="hint">FM uses the whole dongle: with one dongle, starting FM stops ADS-B/AIS (you are asked first). Presets are kept when saving here.</p>
+      </fieldset>
+
+      <fieldset id="s-atc" hidden>
+        <legend><svg><use href="icons/sprite.svg#i-headset"/></svg>ATC AIRBAND SOURCE + HARDWARE</legend>
+        <div class="row"><label class="w">SOURCE<select name="atc_source">
+          <option value="rtltcp">rtltcp: RTL-SDR via rtl_tcp (instant retune)</option>
+          <option value="sim">sim: synthetic airband channels (no hardware)</option>
+        </select></label></div>
+        <div class="row atc-sdr"><label class="w">DONGLE<select name="atc_device"></select></label></div>
+        <p class="hint atc-sdr" id="s-devhint-atc"></p>
+        <div class="row atc-sdr"><label>GAIN dB<input name="atc_gain" placeholder="auto"></label><label>PPM<input name="atc_ppm" type="number" step="1"></label></div>
+        <div class="row atc-sdr"><label class="chk warnchk"><input type="checkbox" name="atc_bias_tee"><span></span>BIAS-TEE: POWER ANTENNA/LNA (4.5 V)</label></div>
+        <p class="hint atc-sdr warnhint" id="s-btwarn-atc"><svg><use href="icons/sprite.svg#i-warning-sign"/></svg><span>Only enable with an LNA/active antenna that needs power; never with a DC-shorted antenna.</span></p>
+        <div class="row"><label class="chk"><input type="checkbox" name="atc_autostart"><span></span>START ON LAUNCH</label><label class="chk"><input type="checkbox" name="atc_record"><span></span>RECORD TRANSMISSIONS (WAV)</label></div>
+        <p class="hint">Recording is stored locally in the data folder. Receiving is legal; don't publish recordings of others' communications.</p>
+        <p class="hint">ATC uses the whole dongle: with one dongle, starting ATC stops the module using it (you are asked first). Gain auto = rfSuite auto-range (backs off while clipping). Channels are managed on the ATC page and kept when saving here.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend><svg><use href="icons/sprite.svg#i-eye-open"/></svg>DISPLAY</legend>
+        <div class="row"><label>UNITS<select name="units"><option value="avi">aviation: ft / kt / NM</option><option value="met">metric: m / km/h / km</option></select></label></div>
+        <div class="row"><label class="chk"><input type="checkbox" name="labels"><span></span>AIRCRAFT LABELS</label><label class="chk"><input type="checkbox" name="trails"><span></span>SHOW ALL TRAILS</label></div>
+        <div class="row"><label class="chk"><input type="checkbox" name="dr"><span></span>SMOOTH MOTION (dead reckoning)</label><label class="chk"><input type="checkbox" name="cov"><span></span>COVERAGE POLYGON</label></div>
+        <div class="row"><label class="chk"><input type="checkbox" name="airports"><span></span>AIRPORTS + RUNWAYS</label><label class="chk"><input type="checkbox" name="share"><span></span>SHARED LAYERS (aircraft + vessels)</label></div>
+        <div class="row"><label class="chk"><input type="checkbox" name="confirm_switch"><span></span>ASK BEFORE A MODULE TAKES OVER A DONGLE</label></div>
+      </fieldset>
+
+      <fieldset class="online">
+        <legend><svg><use href="icons/sprite.svg#i-globe-network"/></svg>ONLINE FEATURES<span class="tag">OFF BY DEFAULT</span></legend>
+        <div class="row"><label class="chk big"><input type="checkbox" name="online"><span></span>ALLOW NETWORK ACCESS</label></div>
+        <p class="hint">Master switch. While off, rfSuite makes no outbound connections; everything works offline.</p>
+        <div class="row sub"><label class="chk"><input type="checkbox" name="tiles"><span></span>ONLINE MAP TILES (CARTO)</label></div>
+        <p class="hint sub">Your browser fetches map images from basemaps.cartocdn.com. The tile servers see your IP address and which map area you view (and thus roughly where you are).</p>
+        <div class="row sub"><label class="chk"><input type="checkbox" name="enrich"><span></span>AIRCRAFT METADATA LOOKUP</label></div>
+        <p class="hint sub">The backend looks up registration/type/operator by ICAO hex address online. The service sees your IP address and the hex codes of aircraft you receive. Results are cached locally.</p>
+      </fieldset>
+      <fieldset>
+        <legend><svg><use href="icons/sprite.svg#i-layers"/></svg>OFFLINE DATA</legend>
+        <div class="row"><span id="s-db">Aircraft DB: …</span><span class="sp"></span><button type="button" class="b" id="s-dbup">DOWNLOAD / UPDATE</button></div>
+        <p class="hint">Aircraft registrations/types (tar1090-db, ~9 MB) are stored in the data folder and used fully offline. Downloading needs network access to be allowed (and saved) above. Airline names come from a built-in table. Airports and runways are built in (OurAirports, public domain).</p>
+      </fieldset>
+    </div>
+    <div class="df"><span class="err" id="s-err"></span><span class="sp"></span><button class="b" value="cancel">CANCEL</button><button class="b pri" value="save" id="s-save">SAVE</button></div>
+  </form>
+</dialog>
+
+<div id="tip" hidden></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="f-red" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0.45 0.6 0.25 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"/></filter></svg>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
